@@ -31,18 +31,15 @@ def load_vae(selection, default_filename):
     return vae
 
 
-def sampler_outputs(latent, audio, video_vae, *, use_video_output, images=None):
-    if not use_video_output:
+def sampler_outputs(latent, audio, video_vae, *, return_images, images=None):
+    if not return_images:
         return io.NodeOutput(latent, audio)
     if images is None:
         vae = load_vae(video_vae, CONDITION_VIDEO_VAE)
         images = vae.decode(latent["samples"])
         if images.ndim == 5:
             images = images.flatten(0, 1)
-    video = InputImpl.VideoFromComponents(Types.VideoComponents(
-        images=images, frame_rate=Fraction(H3_FPS), audio=audio,
-    ))
-    return io.NodeOutput(latent, audio, video)
+    return io.NodeOutput(latent, audio, images)
 
 
 def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, sound, *,
@@ -93,7 +90,7 @@ def sampler_schema(node_id, display_name, model_type=None):
             io.Combo.Input("text_encoder", options=[SELECT_ENCODER, *folder_paths.get_filename_list("text_encoders")],
                            default=SELECT_ENCODER, display_name="Text Encoder"),
             io.Combo.Input("video_vae", options=vae_options, default=SELECT_VAE, display_name="Video VAE",
-                           tooltip="Select the video VAE for reference conditioning and VIDEO decoding."),
+                           tooltip="Select the video VAE for reference conditioning and decoding image frames."),
             io.Combo.Input("audio_vae", options=vae_options, default=SELECT_VAE, display_name="Audio VAE",
                            tooltip="Select the H3 audio VAE for reference encoding and audio output."),
             start,
@@ -115,7 +112,7 @@ def sampler_schema(node_id, display_name, model_type=None):
 
     outputs = [io.Latent.Output("video_latent"), io.Audio.Output("audio")]
     if model_type is not None:
-        outputs.append(io.Video.Output("video", tooltip="Decoded 24 fps video with the sampler's audio. Connect to Save Video."))
+        outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
 
     return io.Schema(
         node_id=node_id,
@@ -181,13 +178,13 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
 
     video, audio_latent = split_latents(samples)
     geometry = video_geometry(video)
-    use_video_output = not allow_auto_vae
+    return_images = not allow_auto_vae
     if denoise == 0:
-        if use_video_output and source_audio is None and audio_latent is not None and torch.count_nonzero(audio_latent):
+        if return_images and source_audio is None and audio_latent is not None and torch.count_nonzero(audio_latent):
             from comfy_extras.nodes_audio import vae_decode_audio
 
             source_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE), {"samples": audio_latent})
-        return sampler_outputs({"samples": video}, source_audio, video_vae, use_video_output=use_video_output)
+        return sampler_outputs({"samples": video}, source_audio, video_vae, return_images=return_images)
 
     if checkpoint == MISSING_CHECKPOINT:
         raise ValueError("Select a checkpoint for the Tela H3 sampler.")
@@ -216,9 +213,9 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         latent, audio, images = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
-            text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=use_video_output,
+            text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images,
         )
-        return sampler_outputs(latent, audio, video_vae, use_video_output=use_video_output, images=images)
+        return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 
     from comfy_extras.nodes_audio import VAEEncodeAudio, vae_decode_audio
 
@@ -230,4 +227,4 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     elif audio_latent is not None and audio_latent.shape[-1]:
         source_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE), {"samples": audio_latent})
     refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift)
-    return sampler_outputs(refined, source_audio, video_vae, use_video_output=use_video_output)
+    return sampler_outputs(refined, source_audio, video_vae, return_images=return_images)

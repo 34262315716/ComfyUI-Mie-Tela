@@ -33,7 +33,7 @@ ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render �
 | **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
 | **Tela Add LoRA 🐑** | Adds one LoRA with its own weight and application mode. Connect the last node's output to either sampler. |
 
-Both samplers support `empty latent` for generation and `input latent` for refinement. Connect `VIDEO` directly to **Save Video**. Use `LATENT` for upscaling or another sampling stage, and `AUDIO` when you need the soundtrack separately.
+Both samplers support `empty latent` for generation and `input latent` for refinement. Connect the decoded `IMAGE` frames and `AUDIO` to **Create Video** at 24 fps, then connect it to **Save Video**. For VideoHelperSuite, connect the same outputs to **Video Combine** and set its frame rate to 24. Use `LATENT` for upscaling or another sampling stage.
 
 Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `input latent`, select a Video VAE that ComfyUI can load, such as the H3 FP16 Video VAE in the two-stage example. The default VRAM budget is `auto`.
 

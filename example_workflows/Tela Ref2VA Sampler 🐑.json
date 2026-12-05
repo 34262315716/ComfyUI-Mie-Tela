@@ -2,7 +2,7 @@
   "id": "925992a8-cb95-4447-9301-f32f09a70a7a",
   "revision": 0,
   "last_node_id": 13,
-  "last_link_id": 12,
+  "last_link_id": 14,
   "nodes": [
     {
       "id": 1,
@@ -890,24 +890,26 @@
           "type": "AUDIO",
           "pos": null,
           "slot_index": null,
-          "links": []
+          "links": [
+            14
+          ]
         },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "video",
+          "localized_name": "images",
           "locked": null,
-          "name": "video",
+          "name": "images",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "VIDEO",
+          "type": "IMAGE",
           "pos": null,
           "slot_index": null,
           "links": [
-            8
+            13
           ]
         }
       ],
@@ -943,10 +945,180 @@
       }
     },
     {
+      "id": 12,
+      "type": "CreateVideo",
+      "pos": [
+        1760,
+        175
+      ],
+      "size": [
+        280,
+        177
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "CreateVideo"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "图像",
+          "locked": null,
+          "name": "images",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "IMAGE",
+          "pos": null,
+          "link": 13
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "帧率",
+          "locked": null,
+          "name": "fps",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "FLOAT",
+          "widget": {
+            "name": "fps"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "音频",
+          "locked": null,
+          "name": "audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "AUDIO",
+          "pos": null,
+          "link": 14
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "bit_depth",
+          "locked": null,
+          "name": "bit_depth",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "bit_depth"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "color_space",
+          "locked": null,
+          "name": "color_space",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "color_space"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "色度子采样",
+          "locked": null,
+          "name": "chroma_subsampling",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "chroma_subsampling"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "codec",
+          "locked": null,
+          "name": "codec",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "codec"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "视频",
+          "locked": null,
+          "name": "VIDEO",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "VIDEO",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        24,
+        "auto",
+        "sRGB",
+        "auto",
+        "none"
+      ],
+      "widgets_values_named": {
+        "fps": 24,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none"
+      }
+    },
+    {
       "id": 8,
       "type": "SaveVideo",
       "pos": [
-        1760,
+        2110,
         175
       ],
       "size": [
@@ -1257,11 +1429,27 @@
     ],
     [
       8,
-      7,
-      2,
+      12,
+      0,
       8,
       0,
       "VIDEO"
+    ],
+    [
+      13,
+      7,
+      2,
+      12,
+      0,
+      "IMAGE"
+    ],
+    [
+      14,
+      7,
+      1,
+      12,
+      2,
+      "AUDIO"
     ]
   ],
   "floatingLinks": null,

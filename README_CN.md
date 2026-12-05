@@ -33,7 +33,7 @@
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Add LoRA 🐑** | 向 LoRA 栈添加一项，分别设置权重和应用方式。将最后一个节点的输出接到采样器。 |
 
-两个采样器都支持 `empty latent` 一采和 `input latent` 二采。`VIDEO` 自带音轨，可直接接 **保存视频**。`LATENT` 可以接放大或下一阶段采样，需要单独使用音轨时接 `AUDIO`。
+两个采样器都支持 `empty latent` 一采和 `input latent` 二采。将解码后的 `IMAGE` 帧批次和 `AUDIO` 接入 **创建视频**，帧率设为 24，再接 **保存视频**。也可以把这两个输出直接接到 VideoHelperSuite 的 **Video Combine**，帧率同样设为 24。`LATENT` 可以接放大或下一阶段采样。
 
 请分别选择模型、**Text Encoder**、**Video VAE** 和 **Audio VAE**。使用 `input latent` 时，Video VAE 需要能被 ComfyUI 加载，例如两阶段示例的 H3 FP16 Video VAE。显存预算默认是 `auto`。
 
