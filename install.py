@@ -31,19 +31,29 @@ def is_complete(directory):
     return all((directory / name).is_file() for name in REQUIRED_WINDOWS_FILES)
 
 
-def matches_checksum(path, expected):
+def matches_checksum(path, expected, on_progress=None):
     digest = hashlib.sha256()
+    read = reported = 0
     with path.open("rb") as source:
+        if on_progress:
+            total = path.stat().st_size
+            on_progress(0, total)
         while chunk := source.read(CHUNK_SIZE):
             digest.update(chunk)
+            read += len(chunk)
+            if on_progress and read - reported >= PROGRESS_INTERVAL:
+                on_progress(read, total)
+                reported = read
+        if on_progress and read != reported:
+            on_progress(read, total)
     return digest.hexdigest() == expected
 
 
-def inspect_windows_zip(plugin_root, release):
+def inspect_windows_zip(plugin_root, release, on_progress=None):
     for directory in (plugin_root, plugin_root / ".runtime"):
         archive = directory / release["name"]
         if archive.is_file():
-            return archive, matches_checksum(archive, release["sha256"])
+            return archive, matches_checksum(archive, release["sha256"], on_progress)
     return None, False
 
 

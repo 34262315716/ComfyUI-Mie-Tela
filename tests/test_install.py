@@ -84,6 +84,19 @@ class RuntimeInstallTest(unittest.TestCase):
             self.assertEqual(install.inspect_windows_zip(plugin, release), (backup, True))
             request.assert_not_called()
 
+    def test_inspection_reports_bytes_read_while_hashing_the_backup(self):
+        data = b"123456789"
+        release = self.release(data)
+        progress = []
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = pathlib.Path(folder)
+            backup = plugin / release["name"]
+            backup.write_bytes(data)
+            with patch.object(install, "CHUNK_SIZE", 2), patch.object(install, "PROGRESS_INTERVAL", 4):
+                result = install.inspect_windows_zip(plugin, release, lambda read, total: progress.append((read, total)))
+        self.assertEqual(result, (backup, True))
+        self.assertEqual(progress, [(0, 9), (4, 9), (8, 9), (9, 9)])
+
     def test_checksum_failure_leaves_no_runtime(self):
         data = self.bundle()
         with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(b"corrupt")):

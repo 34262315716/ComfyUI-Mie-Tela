@@ -8,7 +8,7 @@ Run MiniMax H3 video generation with the [Sfumato Tela](https://github.com/sfuma
 
 1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
 2. Let the installer download and verify the Windows x64 Tela **v0.4.8** package (about **618 MB**). It extracts the runtime to the plugin’s `.runtime/tela-v0.4.8` folder and reuses it on subsequent installs.
-3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click its **Check Runtime** button. When it reports **Runtime ready**, import an example workflow and select your models and references.
+3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the current ComfyUI server and shows ZIP verification progress. If the runtime is missing, follow the download and setup instructions in the node. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
 For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
 

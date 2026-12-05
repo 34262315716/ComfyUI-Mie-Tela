@@ -8,7 +8,7 @@
 
 1. 在 **Mie V9 启动器**或 **ComfyUI Manager** 里通过 Git URL 安装 [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git)。管理器会执行插件的安装脚本。部分 Manager 设置会等到下次启动 ComfyUI 时执行。
 2. 等待安装器下载并校验 **Tela v0.4.8 Windows x64** 运行时，约 **618 MB**。运行时解压到插件内的 `.runtime/tela-v0.4.8`，重复安装时可直接复用。
-3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击节点上的 **Check Runtime** 按钮。节点显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
+3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击节点上的 **Check Runtime** 按钮。节点直接检查当前 ComfyUI 服务器，显示 ZIP 校验进度和结果。缺少运行时时，按节点里的下载和安装指引操作。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
 
 手工安装时，把仓库克隆到 `ComfyUI/custom_nodes`，再用 ComfyUI 自带的 Python 在插件目录执行 `python install.py`。以下命令适用于标准 Windows 便携版，请在插件目录执行。
 
