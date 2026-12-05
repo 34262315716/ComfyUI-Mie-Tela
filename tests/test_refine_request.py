@@ -5,6 +5,7 @@ import unittest
 import torch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from latent_worker import generation_options
 from refine_request import make_start, sampling_profile, simple_refine_sigmas, video_geometry
 
 class TelaRefineRequestTest(unittest.TestCase):
@@ -25,10 +26,16 @@ class TelaRefineRequestTest(unittest.TestCase):
     def test_canvas_and_duration_come_from_the_h3_latent(self):
         self.assertEqual(video_geometry(torch.empty(1, 24, 22, 54, 30)), (480, 864, 73))
 
-    def test_pika_schedule_is_independent_of_lora_selection(self):
-        sampler, sigmas = sampling_profile("pika_6", 6, 1.0)
+    def test_pika_schedule_always_has_six_steps(self):
+        sampler, sigmas = sampling_profile("pika_6", 18, 1.0)
         self.assertEqual(sampler, "lcm")
         torch.testing.assert_close(sigmas, torch.tensor([1, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0]))
+        options = generation_options(dict(
+            checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+            tokenizer="tokenizer", vram_budget="auto", sampler=sampler, loras=[],
+            knots=",".join(format(sigma, ".8g") for sigma in sigmas.tolist()),
+        ))
+        self.assertIn("steps=6", options)
 
 if __name__ == "__main__":
     unittest.main()

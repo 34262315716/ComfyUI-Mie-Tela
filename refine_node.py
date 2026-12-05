@@ -7,7 +7,7 @@ from comfy import model_management
 from comfy_api.latest import io
 from safetensors.torch import load_file, save_file
 
-from .backend import LoRA, find_executable, run_output_process
+from .backend import LoRA, ensure_temp_root, find_executable, run_output_process
 from .nodes import MISSING_CHECKPOINT, checkpoint_names, lora_names
 from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
 
@@ -52,7 +52,8 @@ class TelaRefineLatent(io.ComfyNode):
 def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift=VIDEO_SHIFT):
     executable = find_executable()
     checkpoint_path = folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)
-    work = Path(tempfile.mkdtemp(prefix="mie-tela-refine-", dir=folder_paths.get_temp_directory()))
+    temp_root = ensure_temp_root(folder_paths.get_temp_directory())
+    work = Path(tempfile.mkdtemp(prefix="mie-tela-refine-", dir=temp_root))
     request_path = work / "request.safetensors"
     output = work / "refined.safetensors"
     command = [

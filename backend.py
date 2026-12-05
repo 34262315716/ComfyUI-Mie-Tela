@@ -2,12 +2,27 @@
 from dataclasses import dataclass
 from pathlib import Path
 import json
+import math
 import os
 import shutil
 import subprocess
 
 
+H3_FPS = 24
 MAX_REFERENCE_IMAGES = 9
+
+
+def reference_frame_indices(frame_count: int, source_fps: float) -> list[int]:
+    if frame_count < 1 or not math.isfinite(source_fps) or source_fps <= 0:
+        raise ValueError("The Tela reference video needs frames and a positive frame rate.")
+    output_count = max(1, round(frame_count * H3_FPS / source_fps))
+    return [min(int(index * source_fps / H3_FPS), frame_count - 1) for index in range(output_count)]
+
+
+def ensure_temp_root(directory: str | Path) -> Path:
+    root = Path(directory)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
 
 
 @dataclass(frozen=True)

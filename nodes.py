@@ -9,7 +9,7 @@ from comfy_api.latest import InputImpl, Types, io
 from PIL import Image
 
 from .backend import (
-    MAX_REFERENCE_IMAGES, LoRA, Weights, find_executable, render_command, run_render,
+    MAX_REFERENCE_IMAGES, LoRA, Weights, ensure_temp_root, find_executable, render_command, run_render,
     validate_reference_inputs,
 )
 
@@ -66,15 +66,20 @@ def save_audio_reference(audio, path: Path) -> Path:
     return path
 
 
-def ref2va_inputs():
+def ref2va_inputs(*, accept_image_batches=False):
+    guide_options = {"optional": True, "display_name": "Reference Video (Ref2VA)"}
+    if accept_image_batches:
+        guide = io.MultiType.Input("reference_video", types=[io.Video, io.Image], **guide_options,
+                                   tooltip="Connect a VIDEO or an IMAGE frame batch at 24 fps.")
+    else:
+        guide = io.Video.Input("reference_video", **guide_options, tooltip="One guide video.")
     return [
         io.Autogrow.Input("reference_images", optional=True, display_name="Reference Pictures (Ref2VA)",
             template=io.Autogrow.TemplatePrefix(
                 input=io.Image.Input("reference_picture"), prefix="ref_image_", min=0,
                 max=MAX_REFERENCE_IMAGES,
             ), tooltip="Pictures are numbered in socket order. Nine pictures total."),
-        io.Video.Input("reference_video", optional=True, display_name="Reference Video (Ref2VA)",
-                       tooltip="One guide video."),
+        guide,
         io.Audio.Input("reference_audio", optional=True, display_name="Reference Audio (Ref2VA)",
                        tooltip="One audio clip, with a picture or guide video."),
     ]
@@ -178,7 +183,8 @@ class TelaRender(io.ComfyNode):
             audio_vae=find_weight("vae", AUDIO_VAE),
             lora=None if lora == "none" else Path(folder_paths.get_full_path_or_raise("loras", lora)).resolve(),
         )
-        work = Path(tempfile.mkdtemp(prefix="mie-tela-", dir=folder_paths.get_temp_directory()))
+        temp_root = ensure_temp_root(folder_paths.get_temp_directory())
+        work = Path(tempfile.mkdtemp(prefix="mie-tela-", dir=temp_root))
         output = work / "tela.mp4"
         prompt_file = work / "prompt.txt"
         prompt_file.write_text(prompt, encoding="utf-8")

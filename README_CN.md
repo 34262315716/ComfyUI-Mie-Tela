@@ -33,13 +33,15 @@
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Add LoRA 🐑** | 向 LoRA 栈添加一项，分别设置权重和应用方式。将最后一个节点的输出接到采样器。 |
 
-两个采样器都支持 `empty latent` 和 `input latent`，分别用于从空 H3 `LATENT` 生成，或从已有 H3 `LATENT` 继续采样。两者都输出视频 `LATENT` 和音频。
+两个采样器都支持 `empty latent` 一采和 `input latent` 二采。`VIDEO` 自带音轨，可直接接 **保存视频**。`LATENT` 可以接放大或下一阶段采样，需要单独使用音轨时接 `AUDIO`。
+
+请分别选择模型、**Text Encoder**、**Video VAE** 和 **Audio VAE**。使用 `input latent` 时，Video VAE 需要能被 ComfyUI 加载，例如两阶段示例的 H3 FP16 Video VAE。显存预算默认是 `auto`。
 
 ## 连接多个 LoRA 和参考素材
 
-- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器。`pika_6` 只选择六步采样计划，Pika LoRA 也用同一个插口。
+- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器。`pika_6` 固定为 6 步，Pika LoRA 也用同一个插口。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
-- **参考视频和音频**。Ref2VA 的 **Add Reference Video** 和 **Add Reference Audio** 各接一段，接入后显示 **Video 1** 和 **Audio 1**。参考音频需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。
+- **参考视频和音频**。Ref2VA 的 **Add Reference Video** 同时接收 `VIDEO` 和 VideoHelperSuite 的 `IMAGE` 帧批次。接 `VIDEO` 时自动读取帧率并转为 24 fps。`IMAGE` 按 24 fps 读取，加载其他帧率的素材时，请把 VideoHelperSuite 的 **force_rate** 设为 24。音频按需单独连接。**Add Reference Audio** 需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。
 - **Keep Audio**。FL2VA 和 Ref2VA 都可以接入要保留的音轨。空 latent 生成时优先将这条音轨作为成片声音，二采时固定并输出这条音轨。插口留空时自动处理音频，包括按参考生成新音频或沿用输入 latent 内已有的音轨。
 
 [MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。插件使用的 Tela v0.4.8 每次渲染接收 1 段引导视频和 1 段独立音频。

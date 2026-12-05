@@ -12,7 +12,10 @@ import torch
 from comfy import model_management
 from comfy_api.latest import io
 
-from .backend import LoRA, find_executable, run_output_process, validate_reference_inputs
+from .backend import (
+    H3_FPS, LoRA, ensure_temp_root, find_executable, reference_frame_indices,
+    run_output_process, validate_reference_inputs,
+)
 from .latent_worker import PIKA_KNOTS
 from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, checkpoint_names,
@@ -71,6 +74,14 @@ class TelaPikaLatent(io.ComfyNode):
         ))
 
 
+def video_at_h3_fps(components):
+    frames = components.images
+    fps = float(components.frame_rate)
+    if fps == H3_FPS and len(frames):
+        return frames
+    return frames[reference_frame_indices(len(frames), fps)]
+
+
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto"):
@@ -81,7 +92,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         raise FileNotFoundError("Tela latent generation requires h3.dll (libh3.so on Linux) and the bundled tokenizer.")
 
     width, height, frames = geometry
-    with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=folder_paths.get_temp_directory()) as directory:
+    temp_root = ensure_temp_root(folder_paths.get_temp_directory())
+    with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=temp_root) as directory:
         work = Path(directory)
         references = [
             save_reference(image, work / f"reference-{index}.png")
@@ -91,9 +103,9 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         if reference_video is not None:
             components = reference_video.get_components()
             guide = work / "guide.npy"
-            rgb = (components.images[..., :3].detach().cpu().clamp(0, 1) * 255).byte()
+            rgb = (video_at_h3_fps(components)[..., :3].detach().cpu().clamp(0, 1) * 255).byte()
             np.save(guide, rgb.numpy(), allow_pickle=False)
-            media.update(guide=str(guide), guide_fps=float(components.frame_rate))
+            media.update(guide=str(guide), guide_fps=H3_FPS)
             if reference_audio is None:
                 reference_audio = components.audio
         if reference_audio is not None:
@@ -120,7 +132,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             **media,
         }), encoding="utf-8")
         # Keep the process log in ComfyUI's temp folder for failed renders.
-        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=folder_paths.get_temp_directory()))
+        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=temp_root))
         output = output_dir / "tela.npz"
         worker = Path(__file__).resolve().with_name("latent_worker.py")
         model_management.throw_exception_if_processing_interrupted()

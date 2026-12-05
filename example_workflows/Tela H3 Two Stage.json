@@ -1,7 +1,7 @@
 {
   "id": "4af2dcd2-a358-4731-9743-6a3f1671ca7d",
   "revision": 0,
-  "last_node_id": 25,
+  "last_node_id": 26,
   "last_link_id": 20,
   "nodes": [
     {
@@ -241,7 +241,7 @@
       ],
       "size": [
         480,
-        508
+        568
       ],
       "flags": {},
       "order": 8,
@@ -505,7 +505,7 @@
           "nameLocked": null,
           "removable": null,
           "shape": 7,
-          "type": "VIDEO",
+          "type": "VIDEO,IMAGE",
           "pos": null,
           "link": null
         },
@@ -556,8 +556,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            7,
-            19
+            7
           ]
         },
         {
@@ -575,36 +574,58 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            10,
-            17
+            10
+          ]
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "video",
+          "locked": null,
+          "name": "video",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "VIDEO",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            18
           ]
         }
       ],
-      "title": "Tela H3 Sampler 🐑",
+      "title": "Tela Ref2VA Sampler 🐑",
       "widgets_values": [
-        "empty latent",
-        12,
         "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-        "",
+        "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
+        "empty latent",
         "pika_6",
         6,
         1,
         66,
         "randomize",
-        "12gb"
+        "auto",
+        12,
+        ""
       ],
       "widgets_values_named": {
-        "start_from": "empty latent",
-        "video_shift": 12,
         "checkpoint": "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-        "prompt": "",
+        "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
+        "start_from": "empty latent",
         "sampler": "pika_6",
         "steps": 6,
         "denoise": 1,
         "seed": 66,
         "control_after_generate": "randomize",
-        "vram_budget": "12gb",
-        "audio_mode": "generate"
+        "vram_budget": "auto",
+        "video_shift": 12,
+        "prompt": ""
       }
     },
     {
@@ -1121,71 +1142,6 @@
       }
     },
     {
-      "id": 11,
-      "type": "VAELoader",
-      "pos": [
-        1420,
-        120
-      ],
-      "size": [
-        350,
-        58
-      ],
-      "flags": {},
-      "order": 7,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "VAELoader"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae名称",
-          "locked": null,
-          "name": "vae_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "vae_name"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "VAE",
-          "locked": null,
-          "name": "VAE",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            12,
-            20
-          ]
-        }
-      ],
-      "widgets_values": [
-        "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
-      ],
-      "widgets_values_named": {
-        "vae_name": "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
-      }
-    },
-    {
       "id": 19,
       "type": "MieTelaFL2VASampler",
       "pos": [
@@ -1194,7 +1150,7 @@
       ],
       "size": [
         480,
-        484
+        544
       ],
       "flags": {},
       "order": 11,
@@ -1448,9 +1404,7 @@
           "type": "LATENT",
           "pos": null,
           "slot_index": null,
-          "links": [
-            11
-          ]
+          "links": []
         },
         {
           "color_off": null,
@@ -1466,252 +1420,16 @@
           "type": "AUDIO",
           "pos": null,
           "slot_index": null,
-          "links": [
-            14
-          ]
-        }
-      ],
-      "title": "Tela H3 Sampler 🐑",
-      "widgets_values": [
-        "input latent",
-        12,
-        "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync.",
-        "euler",
-        3,
-        0.2,
-        77,
-        "randomize",
-        "12gb"
-      ],
-      "widgets_values_named": {
-        "start_from": "input latent",
-        "video_shift": 12,
-        "checkpoint": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "prompt": "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync.",
-        "sampler": "euler",
-        "steps": 3,
-        "denoise": 0.2,
-        "seed": 77,
-        "control_after_generate": "randomize",
-        "vram_budget": "12gb"
-      }
-    },
-    {
-      "id": 20,
-      "type": "VAEDecode",
-      "pos": [
-        1420,
-        1020
-      ],
-      "size": [
-        145,
-        60
-      ],
-      "flags": {},
-      "order": 13,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "VAEDecode"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent",
-          "locked": null,
-          "name": "samples",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 11
+          "links": []
         },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "vae",
+          "localized_name": "video",
           "locked": null,
-          "name": "vae",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "link": 12
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "图像",
-          "locked": null,
-          "name": "IMAGE",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            13
-          ]
-        }
-      ]
-    },
-    {
-      "id": 21,
-      "type": "CreateVideo",
-      "pos": [
-        1630,
-        1020
-      ],
-      "size": [
-        270,
-        174
-      ],
-      "flags": {},
-      "order": 15,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "CreateVideo"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "图像",
-          "locked": null,
-          "name": "images",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "link": 13
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "帧率",
-          "locked": null,
-          "name": "fps",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "FLOAT",
-          "widget": {
-            "name": "fps"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "音频",
-          "locked": null,
-          "name": "audio",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "AUDIO",
-          "pos": null,
-          "link": 14
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "bit_depth",
-          "locked": null,
-          "name": "bit_depth",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "bit_depth"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "color_space",
-          "locked": null,
-          "name": "color_space",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "color_space"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "色度子采样",
-          "locked": null,
-          "name": "chroma_subsampling",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "chroma_subsampling"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "codec",
-          "locked": null,
-          "name": "codec",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "codec"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "视频",
-          "locked": null,
-          "name": "VIDEO",
+          "name": "video",
           "nameLocked": null,
           "removable": null,
           "shape": null,
@@ -1723,26 +1441,43 @@
           ]
         }
       ],
+      "title": "Tela FL2VA Sampler 🐑",
       "widgets_values": [
-        24,
+        "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors",
+        "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
+        "input latent",
+        "euler",
+        3,
+        0.2,
+        77,
+        "randomize",
         "auto",
-        "sRGB",
-        "auto",
-        "none"
+        12,
+        "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync."
       ],
       "widgets_values_named": {
-        "fps": 24,
-        "bit_depth": "auto",
-        "color_space": "sRGB",
-        "chroma_subsampling": "auto",
-        "codec": "none"
+        "checkpoint": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors",
+        "audio_vae": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
+        "start_from": "input latent",
+        "sampler": "euler",
+        "steps": 3,
+        "denoise": 0.2,
+        "seed": 77,
+        "control_after_generate": "randomize",
+        "vram_budget": "auto",
+        "video_shift": 12,
+        "prompt": "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync."
       }
     },
     {
       "id": 22,
       "type": "SaveVideo",
       "pos": [
-        1945,
+        1460,
         1010
       ],
       "size": [
@@ -1871,180 +1606,10 @@
       }
     },
     {
-      "id": 23,
-      "type": "CreateVideo",
-      "pos": [
-        1630,
-        270
-      ],
-      "size": [
-        270,
-        174
-      ],
-      "flags": {},
-      "order": 12,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "CreateVideo"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "图像",
-          "locked": null,
-          "name": "images",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "link": 16
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "帧率",
-          "locked": null,
-          "name": "fps",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "FLOAT",
-          "widget": {
-            "name": "fps"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "音频",
-          "locked": null,
-          "name": "audio",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "AUDIO",
-          "pos": null,
-          "link": 17
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "bit_depth",
-          "locked": null,
-          "name": "bit_depth",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "bit_depth"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "color_space",
-          "locked": null,
-          "name": "color_space",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "color_space"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "色度子采样",
-          "locked": null,
-          "name": "chroma_subsampling",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "chroma_subsampling"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "codec",
-          "locked": null,
-          "name": "codec",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "codec"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "视频",
-          "locked": null,
-          "name": "VIDEO",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VIDEO",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            18
-          ]
-        }
-      ],
-      "widgets_values": [
-        24,
-        "auto",
-        "sRGB",
-        "auto",
-        "none"
-      ],
-      "widgets_values_named": {
-        "fps": 24,
-        "bit_depth": "auto",
-        "color_space": "sRGB",
-        "chroma_subsampling": "auto",
-        "codec": "none"
-      }
-    },
-    {
       "id": 24,
       "type": "SaveVideo",
       "pos": [
-        1945,
+        1460,
         120
       ],
       "size": [
@@ -2173,74 +1738,24 @@
       }
     },
     {
-      "id": 25,
-      "type": "VAEDecode",
+      "id": 26,
+      "type": "Note",
       "pos": [
-        1420,
-        270
+        70,
+        -90
       ],
       "size": [
-        145,
-        60
+        650,
+        125
       ],
       "flags": {},
-      "order": 10,
+      "order": 0,
       "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "VAEDecode"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent",
-          "locked": null,
-          "name": "samples",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 19
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae",
-          "locked": null,
-          "name": "vae",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "link": 20
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "图像",
-          "locked": null,
-          "name": "IMAGE",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            16
-          ]
-        }
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "Before queueing, upload or select your two reference pictures in the Load Image nodes.\n运行前请在两个加载图像节点里换成自己的参考图。"
       ]
     }
   ],
@@ -2286,70 +1801,6 @@
       "AUDIO"
     ],
     [
-      11,
-      19,
-      0,
-      20,
-      0,
-      "LATENT"
-    ],
-    [
-      12,
-      11,
-      0,
-      20,
-      1,
-      "VAE"
-    ],
-    [
-      13,
-      20,
-      0,
-      21,
-      0,
-      "IMAGE"
-    ],
-    [
-      14,
-      19,
-      1,
-      21,
-      2,
-      "AUDIO"
-    ],
-    [
-      16,
-      25,
-      0,
-      23,
-      0,
-      "IMAGE"
-    ],
-    [
-      17,
-      4,
-      1,
-      23,
-      2,
-      "AUDIO"
-    ],
-    [
-      19,
-      4,
-      0,
-      25,
-      0,
-      "LATENT"
-    ],
-    [
-      20,
-      11,
-      0,
-      25,
-      1,
-      "VAE"
-    ],
-    [
       2,
       5,
       0,
@@ -2391,16 +1842,16 @@
     ],
     [
       15,
-      21,
-      0,
+      19,
+      2,
       22,
       0,
       "VIDEO"
     ],
     [
       18,
-      23,
-      0,
+      4,
+      2,
       24,
       0,
       "VIDEO"

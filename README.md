@@ -33,13 +33,15 @@ ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render �
 | **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
 | **Tela Add LoRA 🐑** | Adds one LoRA with its own weight and application mode. Connect the last node's output to either sampler. |
 
-Both samplers support `empty latent` for generation and `input latent` for refinement. Both return a video `LATENT` and audio.
+Both samplers support `empty latent` for generation and `input latent` for refinement. Connect `VIDEO` directly to **Save Video**. Use `LATENT` for upscaling or another sampling stage, and `AUDIO` when you need the soundtrack separately.
+
+Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `input latent`, select a Video VAE that ComfyUI can load, such as the H3 FP16 Video VAE in the two-stage example. The default VRAM budget is `auto`.
 
 ## Connect references and LoRAs
 
-- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler. The `pika_6` preset selects the six-step schedule. Add the Pika LoRA through the same socket.
+- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler. The `pika_6` preset fixes the step count at 6. Add the Pika LoRA through the same socket.
 - **Images**. FL2VA uses **First Frame** and **Last Frame** for the opening and closing frames. In Ref2VA, connect **Add Reference Picture** to reveal the next socket, up to **nine** images. Connected images are numbered from `<Picture 1>` onward.
-- **Video and audio**. Ref2VA accepts one clip each through **Add Reference Video** and **Add Reference Audio**. The connected sockets are labelled **Video 1** and **Audio 1**. Pair reference audio with a picture or guide video, and refer to the clips as `<Video 1>` and `<Audio 1>` in the prompt.
+- **Video and audio**. Ref2VA accepts one guide through **Add Reference Video**, as either `VIDEO` or a VideoHelperSuite `IMAGE` frame batch. The sampler reads `VIDEO` metadata and converts the guide to 24 fps. `IMAGE` batches are interpreted at 24 fps, so set VideoHelperSuite's **force_rate** to 24 when loading other frame rates. Connect audio separately if needed. Pair **Add Reference Audio** with a picture or guide and refer to them as `<Video 1>` and `<Audio 1>`.
 - **Keep Audio**. Both FL2VA and Ref2VA use this socket for a fixed soundtrack during generation or refinement. With the socket unconnected, the sampler handles audio automatically, such as generating new audio from reference material or carrying through audio already in the input latent.
 
 The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The bundled Tela v0.4.8 accepts one guide video and one independent audio clip per render.

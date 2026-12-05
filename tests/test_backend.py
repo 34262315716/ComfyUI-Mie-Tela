@@ -1,10 +1,32 @@
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import backend
+
+
+class ReferenceFrameRateTest(unittest.TestCase):
+    def test_30_fps_guide_becomes_24_fps_without_speed_change(self):
+        indices = backend.reference_frame_indices(30, 30.0)
+        self.assertEqual(len(indices), 24)
+        self.assertEqual(indices[:6], [0, 1, 2, 3, 5, 6])
+        self.assertEqual(indices[-1], 28)
+
+    def test_low_fps_guide_repeats_frames(self):
+        self.assertEqual(backend.reference_frame_indices(2, 12.0), [0, 0, 1, 1])
+
+
+class TempDirectoryTest(unittest.TestCase):
+    def test_missing_comfy_temp_directory_is_created(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "ComfyUI" / "temp"
+            self.assertEqual(backend.ensure_temp_root(root), root)
+            with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=root) as work:
+                self.assertEqual(pathlib.Path(work).parent, root)
+            self.assertEqual(backend.ensure_temp_root(root), root)
 
 
 class RuntimeProbeTest(unittest.TestCase):
