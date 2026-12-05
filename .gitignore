@@ -1,0 +1,5 @@
+.runtime/
+/tela-windows-x86_64.zip
+__pycache__/
+.pytest_cache/
+*.pyc

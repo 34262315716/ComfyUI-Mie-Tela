@@ -1,0 +1,134 @@
+"""Run Tela's H3 ABI in a separate process and transfer its native video latent."""
+
+from contextlib import nullcontext
+import ctypes as c
+import json
+import os
+from pathlib import Path
+import sys
+
+
+RGB = c.POINTER(c.c_uint8)
+PCM = c.POINTER(c.c_float)
+PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
+
+
+class Picture(c.Structure):
+    _fields_ = [
+        ("rgb", RGB), ("width", c.c_int), ("height", c.c_int),
+        ("megapixels", c.c_double),
+    ]
+
+
+class Inputs(c.Structure):
+    _fields_ = [
+        ("guide", RGB), ("guide_frames", c.c_int), ("guide_width", c.c_int),
+        ("guide_height", c.c_int), ("guide_fps", c.c_float),
+        ("sheet", RGB), ("sheet_width", c.c_int), ("sheet_height", c.c_int),
+        ("prompt", c.c_char_p), ("audio", PCM), ("audio_samples", c.c_int),
+        ("audio_rate", c.c_int), ("audio_channels", c.c_int),
+        ("width", c.c_int), ("height", c.c_int), ("frames", c.c_int),
+        ("seed", c.c_uint64), ("request", c.c_char_p),
+        ("sheets", c.POINTER(Picture)), ("sheet_count", c.c_int),
+        ("prompt_neg", c.c_char_p), ("cfg_scale", c.c_float),
+    ]
+
+
+class Outputs(c.Structure):
+    _fields_ = [
+        ("frames", RGB), ("frame_count", c.c_int), ("width", c.c_int),
+        ("height", c.c_int), ("audio", PCM), ("audio_samples", c.c_int),
+        ("audio_rate", c.c_int), ("latent", PCM), ("latent_floats", c.c_size_t),
+        ("is_cache_hit", c.c_int), ("encode_ms", c.c_double), ("pack_ms", c.c_double),
+        ("sample_ms", c.c_double), ("decode_ms", c.c_double), ("restore_ms", c.c_double),
+        ("step_ms", c.POINTER(c.c_double)), ("steps", c.c_int), ("peak_bytes", c.c_size_t),
+    ]
+
+
+def video_shape(width, height, frames, latent_floats):
+    if width < 32 or height < 32 or width % 32 or height % 32 or frames < 5 or (frames - 5) % 17:
+        raise RuntimeError(f"Tela returned invalid video latent dimensions: {width}x{height}, {frames} frames")
+    shape = (24, ((frames - 5) // 17) * 5 + 2, height // 16, width // 16)
+    if shape[0] * shape[1] * shape[2] * shape[3] != latent_floats:
+        raise RuntimeError(f"Tela returned {latent_floats} floats for video latent {shape}")
+    return shape
+
+
+def pika_options(job):
+    return [
+        f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
+        f"video-vae={job['video_vae']}", f"video-vae-decode={job['video_vae']}",
+        f"audio-vae={job['audio_vae']}", f"tokenizer={job['tokenizer']}",
+        f"vram-budget={job['vram_budget']}", "sampler=lcm", "steps=6",
+        f"knots={PIKA_KNOTS}", "shift=12/3", "audio=generate",
+        "lora=none", f"lora={job['lora']}:1.0:branch",
+    ]
+
+
+def bind(library):
+    library.h3_abi_version.restype = c.c_uint32
+    if library.h3_abi_version() != 2:
+        raise RuntimeError("Tela latent rendering requires H3 ABI v2.")
+    for name, structure in (
+        ("h3_picture_bytes", Picture), ("h3_inputs_bytes", Inputs), ("h3_outputs_bytes", Outputs),
+    ):
+        measure = getattr(library, name)
+        measure.restype = c.c_size_t
+        if measure() != c.sizeof(structure):
+            raise RuntimeError(f"Tela ABI size mismatch for {structure.__name__}.")
+    library.h3_open.argtypes = [c.POINTER(c.c_char_p), c.c_int]
+    library.h3_open.restype = c.c_void_p
+    library.h3_error.argtypes = [c.c_void_p]
+    library.h3_error.restype = c.c_char_p
+    library.h3_render.argtypes = [c.c_void_p, c.POINTER(Inputs), c.POINTER(Outputs)]
+    library.h3_render.restype = c.c_int
+    library.h3_close.argtypes = [c.c_void_p]
+    library.h3_close.restype = None
+
+
+def render(job, output):
+    import numpy as np
+    from PIL import Image
+
+    path = Path(job["library"])
+    dll_search = os.add_dll_directory(str(path.parent)) if os.name == "nt" else nullcontext()
+    with dll_search:
+        library = c.CDLL(str(path))
+        bind(library)
+        options = [s.encode("utf-8") for s in pika_options(job)]
+        native_options = (c.c_char_p * len(options))(*options)
+        references = []
+        for image_path in job["references"]:
+            with Image.open(image_path) as image:
+                references.append(np.array(image.convert("RGB")))
+        pictures = (Picture * len(references))(*(
+            Picture(img.ctypes.data_as(RGB), img.shape[1], img.shape[0], 0.0)
+            for img in references
+        ))
+        inputs = Inputs(
+            prompt=job["prompt"].encode("utf-8"), width=job["width"], height=job["height"],
+            frames=job["frames"], seed=job["seed"], sheets=pictures, sheet_count=len(pictures),
+            cfg_scale=1.0,
+        )
+        engine = library.h3_open(native_options, len(options))
+        if not engine:
+            raise RuntimeError(library.h3_error(None).decode("utf-8", errors="replace"))
+        try:
+            result = Outputs()
+            if library.h3_render(engine, c.byref(inputs), c.byref(result)):
+                raise RuntimeError(library.h3_error(engine).decode("utf-8", errors="replace"))
+            shape = video_shape(result.width, result.height, result.frame_count, result.latent_floats)
+            if not result.latent or not result.frames or not result.audio or result.audio_samples < 1:
+                raise RuntimeError("Tela produced an incomplete video latent, preview or audio.")
+            latent = np.ctypeslib.as_array(result.latent, shape=(result.latent_floats,)).reshape(shape)
+            frames_shape = (result.frame_count, result.height, result.width, 3)
+            frames = np.ctypeslib.as_array(result.frames, shape=(int(np.prod(frames_shape)),)).reshape(frames_shape)
+            audio = np.ctypeslib.as_array(result.audio, shape=(result.audio_samples * 2,)).reshape(-1, 2)
+            np.savez(output, latent=latent, frames=frames, audio=audio, audio_rate=result.audio_rate)
+        finally:
+            library.h3_close(engine)
+
+
+if __name__ == "__main__":
+    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    render(config, sys.argv[2])
