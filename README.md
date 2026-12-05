@@ -8,7 +8,7 @@ Run MiniMax H3 video generation with the [Sfumato Tela](https://github.com/sfuma
 
 1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
 2. Let the installer download and verify the Windows x64 Tela **v0.4.8** package (about **618 MB**). It extracts the runtime to the plugin’s `.runtime/tela-v0.4.8` folder and reuses it on subsequent installs.
-3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the current ComfyUI server and shows ZIP verification progress. If the runtime is missing, follow the download and setup instructions in the node. When it reports **Runtime ready**, import an example workflow and select your models and references.
+3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the installed files and launches Tela to verify CUDA on the current ComfyUI server. If the runtime is missing, follow the download and setup instructions. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
 For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
 
@@ -20,7 +20,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 1. End the current installation attempt. Get `tela-windows-x86_64.zip` for **v0.4.8** from [GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) or the [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2).
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
-3. Run `install.py` again. It prioritizes the ZIP in the plugin root, checks its SHA-256, and extracts it. **Tela Check Runtime 🐑** reports the installed runtime and the ZIP separately.
+3. Run `install.py` again. It prioritizes the ZIP in the plugin root, checks its SHA-256, and extracts it. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
 ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render 🐑**. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path. Automatic setup and the check node target Windows x64.
 
@@ -28,7 +28,7 @@ ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render �
 
 | Node | Use |
 | --- | --- |
-| **Tela Check Runtime 🐑** | Standalone output node. Click **Check Runtime** to check the installed files and verify a local backup ZIP. The result appears on the node. |
+| **Tela Check Runtime 🐑** | Click **Check Runtime** to check the installed files, launch Tela, and verify CUDA. |
 | **Tela FL2VA Sampler 🐑** | Text-to-video and keyframe generation. Connect an optional `First Frame` or `Last Frame`. |
 | **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
 | **Tela Add LoRA 🐑** | Adds one LoRA with its own weight and application mode. Connect the last node's output to either sampler. |
@@ -47,6 +47,8 @@ The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists u
 ## Model files
 
 The nodes use ComfyUI’s model folders and any extra folders defined in `extra_model_paths.yaml`.
+
+Both samplers let you select registered weights under **Text Encoder**, **Video VAE**, and **Audio VAE**. The `auto` defaults use the filenames below. The video VAE defaults to INT8 for generation and FP16 for reference encoding during refinement. A separate **VAE Decode** node uses the VAE connected to it.
 
 | ComfyUI folder | File |
 | --- | --- |

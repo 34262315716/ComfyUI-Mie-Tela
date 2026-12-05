@@ -28,20 +28,14 @@ def find_weight(category: str, filename: str) -> Path:
     raise FileNotFoundError(f"Add {filename} to ComfyUI's {category} model paths.")
 
 
-def checkpoint_names() -> list[str]:
-    def is_h3_video(name):
-        name = Path(name).name.lower()
-        return (
-            any(family in name for family in ("fl2va", "ref2va", "singularity"))
-            and "hybrid" not in name
-            and ("h3" in name or "singularity" in name)
-            and name.endswith(".safetensors")
-        )
+def resolve_weight(category: str, selection: str, default_filename: str) -> Path:
+    if selection in ("auto", None):
+        return find_weight(category, default_filename)
+    return Path(folder_paths.get_full_path_or_raise(category, selection)).resolve()
 
-    return [
-        name for name in folder_paths.get_filename_list("diffusion_models")
-        if is_h3_video(name)
-    ] or [MISSING_CHECKPOINT]
+
+def checkpoint_names() -> list[str]:
+    return folder_paths.get_filename_list("diffusion_models") or [MISSING_CHECKPOINT]
 
 
 def save_reference(tensor, path: Path) -> Path | None:
@@ -91,11 +85,7 @@ def ordered_reference_pictures(reference_images):
 
 
 def lora_names() -> list[str]:
-    return [
-        "none",
-        *(name for name in folder_paths.get_filename_list("loras")
-          if name.lower().endswith(".safetensors") and "h3" in name.lower()),
-    ]
+    return ["none", *folder_paths.get_filename_list("loras")]
 
 
 class TelaAddLoRA(io.ComfyNode):

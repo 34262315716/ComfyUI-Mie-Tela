@@ -16,7 +16,7 @@ from .backend import LoRA, find_executable, run_output_process, validate_referen
 from .latent_worker import PIKA_KNOTS
 from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, checkpoint_names,
-    find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, save_reference,
+    find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_weight, save_reference,
 )
 
 
@@ -26,7 +26,6 @@ PIKA_REF2VA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 class TelaPikaLatent(io.ComfyNode):
     @classmethod
     def define_schema(cls):
-        checkpoints = [n for n in checkpoint_names() if "ref2va" in n.lower() or "singularity" in n.lower()]
         return io.Schema(
             node_id="MieTelaPikaLatent",
             display_name="Tela Pika Latent (Ref2VA) 🐑",
@@ -34,7 +33,7 @@ class TelaPikaLatent(io.ComfyNode):
             is_deprecated=True,
             description="Render with the six-step Pika Ref2VA schedule and return the native H3 video latent and original audio.",
             inputs=[
-                io.Combo.Input("checkpoint", options=checkpoints or [MISSING_CHECKPOINT]),
+                io.Combo.Input("checkpoint", options=checkpoint_names()),
                 io.String.Input("prompt", multiline=True),
                 io.Int.Input("width", default=480, min=32, max=4096, step=32),
                 io.Int.Input("height", default=864, min=32, max=4096, step=32),
@@ -74,7 +73,7 @@ class TelaPikaLatent(io.ComfyNode):
 
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
-                    video_shift=12.0, audio_mode="generate"):
+                    video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto"):
     executable = find_executable()
     library = executable.with_name("h3.dll" if os.name == "nt" else "libh3.so")
     tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
@@ -108,9 +107,9 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "library": str(library),
             "tokenizer": str(tokenizer),
             "checkpoint": str(Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()),
-            "text_encoder": str(find_weight("text_encoders", ENCODER)),
-            "video_vae": str(find_weight("vae", VIDEO_VAE)),
-            "audio_vae": str(find_weight("vae", AUDIO_VAE)),
+            "text_encoder": str(resolve_weight("text_encoders", text_encoder, ENCODER)),
+            "video_vae": str(resolve_weight("vae", video_vae, VIDEO_VAE)),
+            "audio_vae": str(resolve_weight("vae", audio_vae, AUDIO_VAE)),
             "sampler": sampler, "knots": knots, "loras": [lora.argument() for lora in loras],
             "shift": f"{video_shift:g}/3", "audio_mode": audio_mode,
             "first_frame": str(save_reference(first, work / "first.png")) if first is not None else None,

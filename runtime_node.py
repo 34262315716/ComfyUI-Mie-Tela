@@ -1,4 +1,4 @@
-"""Read-only check for the installed Windows runtime and backup ZIP."""
+"""Read-only check for the installed Tela runtime and CUDA device."""
 
 import asyncio
 import json
@@ -11,61 +11,50 @@ from aiohttp import web
 from comfy_api.latest import io, ui
 from server import PromptServer
 
-from .backend import find_executable
-from .install import REQUIRED_WINDOWS_FILES, inspect_windows_zip
+from .backend import find_executable, probe_tela_runtime
+from .install import REQUIRED_WINDOWS_FILES
 
 
 logger = logging.getLogger(__name__)
-BACKUP_URL = "https://pan.quark.cn/s/bdd6b7526ce2"
 
 
 def check_runtime_status(on_progress=None):
     if on_progress:
         on_progress({"event": "progress", "phase": "runtime"})
-    if sys.platform != "win32":
-        return {"runtime_ready": False, "zip_verified": False,
-                "backup_state": "unavailable",
-                "status": "This check is for the Tela Windows x64 package."}
 
     root = Path(__file__).resolve().parent
     release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
-    lines = [f"Plugin package: Tela {release['version']} (Windows x64)"]
-    ready = False
     try:
         executable = find_executable()
+        if sys.platform == "win32":
+            runtime = executable.parent.parent
+            missing = [name for name in REQUIRED_WINDOWS_FILES if not (runtime / name).is_file()]
+            if missing:
+                raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
+        elif not (executable.parent / "libh3.so").is_file():
+            raise FileNotFoundError(f"libh3.so was not found beside {executable}.")
     except FileNotFoundError as error:
-        lines.append(f"Runtime missing: {error}")
-    else:
-        runtime = executable.parent.parent
-        missing = [name for name in REQUIRED_WINDOWS_FILES if not (runtime / name).is_file()]
-        ready = not missing
-        if ready:
-            lines.append(f"Runtime ready: {executable}")
-        else:
-            lines.extend((f"Runtime incomplete: {runtime}", "Missing: " + ", ".join(missing)))
+        result = {"runtime_ready": False, "status": str(error)}
+        if sys.platform == "win32":
+            result["download"] = {"official": release["url"], "archive": release["name"], "directory": str(root)}
+        return result
 
-    def report_zip(read, total):
-        on_progress({"event": "progress", "phase": "zip", "read": read, "total": total})
+    if on_progress:
+        on_progress({"event": "progress", "phase": "cuda"})
+    try:
+        gpu = probe_tela_runtime(executable)
+    except RuntimeError as error:
+        return {"runtime_ready": False, "status": str(error)}
 
-    archive, verified = inspect_windows_zip(root, release, report_zip if on_progress else None)
-    if archive is None:
-        backup_state = "missing"
-        lines.append(f"Backup ZIP not found: {root / release['name']}")
-    elif verified:
-        backup_state = "verified"
-        lines.append(f"Backup ZIP SHA-256 verified: {archive}")
-    else:
-        backup_state = "mismatch"
-        lines.append(f"Backup ZIP SHA-256 mismatch: {archive}")
-
-    if not ready:
-        lines.append("To prepare the runtime, run install.py with ComfyUI's Python.")
-    result = {"runtime_ready": ready, "zip_verified": verified, "backup_state": backup_state,
-              "version": release["version"], "status": "\n".join(lines)}
-    if not ready:
-        result["download"] = {"official": release["url"], "backup": BACKUP_URL,
-                              "archive": release["name"], "directory": str(root)}
-    return result
+    summary = gpu.get("name") or "NVIDIA CUDA device"
+    free = gpu.get("vram_free_mb")
+    total = gpu.get("vram_total_mb")
+    if isinstance(free, int) and isinstance(total, int) and total:
+        summary += f" · {free / 1024:.1f} / {total / 1024:.1f} GiB VRAM free"
+    lines = [f"Runtime ready: {executable}", summary, "H3 ABI 2 · CUDA initialized."]
+    if gpu.get("support") == "untested":
+        lines.append("Tela reports this GPU architecture as untested.")
+    return {"runtime_ready": True, "summary": summary, "status": "\n".join(lines)}
 
 
 @PromptServer.instance.routes.post("/mie/tela/check-runtime")
@@ -93,8 +82,7 @@ async def check_runtime_endpoint(request):
             logger.exception("Tela runtime check failed")
             events.put_nowait({"event": "error", "status": "Runtime check failed. See the ComfyUI server log."})
         else:
-            logger.info("Tela runtime check completed (ready=%s, zip_verified=%s)",
-                        result["runtime_ready"], result["zip_verified"])
+            logger.info("Tela runtime check completed (ready=%s)", result["runtime_ready"])
             events.put_nowait({"event": "result", **result})
 
     worker = asyncio.create_task(inspect())
@@ -123,11 +111,10 @@ class TelaCheckRuntime(io.ComfyNode):
             node_id="MieTelaCheckRuntime",
             display_name="Tela Check Runtime 🐑",
             category="Mie/Tela",
-            description="Check the installed Windows runtime and verify any local backup ZIP.",
+            description="Check whether the installed Tela runtime can start and initialize CUDA.",
             is_output_node=True,
             outputs=[
                 io.Boolean.Output("runtime_ready"),
-                io.Boolean.Output("zip_verified"),
                 io.String.Output("status"),
             ],
         )
@@ -140,4 +127,4 @@ class TelaCheckRuntime(io.ComfyNode):
     def execute(cls):
         result = check_runtime_status()
         status = result["status"]
-        return io.NodeOutput(result["runtime_ready"], result["zip_verified"], status, ui=ui.PreviewText(status))
+        return io.NodeOutput(result["runtime_ready"], status, ui=ui.PreviewText(status))

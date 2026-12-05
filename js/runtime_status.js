@@ -19,8 +19,7 @@ function mountStatus(node) {
         <p data-role="summary" hidden></p>
         <div data-role="download" hidden>
             <div class="tela-runtime-links">
-                <a data-role="official" target="_blank" rel="noopener noreferrer">Official ZIP</a>
-                <a data-role="backup" target="_blank" rel="noopener noreferrer">Quark backup</a>
+                <a data-role="official" target="_blank" rel="noopener noreferrer">Download Tela</a>
             </div>
             <p data-role="instruction"></p>
             <code data-role="folder"></code>
@@ -64,36 +63,27 @@ function setState(node, state, title, details = "") {
 function showResult(node, result) {
     const panel = setState(node, result.runtime_ready ? "ready" : "missing",
         result.runtime_ready ? "Runtime ready" : "Runtime unavailable", result.status);
-    const backupLabel = {verified: "verified", missing: "not found", mismatch: "checksum mismatch"};
-    if (result.version) {
+    if (result.summary || (!result.runtime_ready && !result.download)) {
         panel.summary.hidden = false;
-        panel.summary.textContent = "Tela " + result.version + " · Windows x64 · Backup ZIP "
-            + backupLabel[result.backup_state];
+        panel.summary.textContent = result.summary ?? result.status;
+        if (!result.summary) panel.diagnostic.hidden = true;
     }
     if (result.download) {
-        const { official, backup, archive, directory } = result.download;
+        const { official, archive, directory } = result.download;
         panel.download.hidden = false;
-        panel.official.hidden = panel.backup.hidden = Boolean(result.zip_verified);
         panel.official.href = official;
-        panel.backup.href = backup;
-        panel.instruction.textContent = result.zip_verified
-            ? "Verified ZIP is already on this server. Run install.py with ComfyUI's Python to unpack it, then check again."
-            : "Place " + archive + " in this folder on the ComfyUI server. Run install.py with ComfyUI's Python.";
+        panel.instruction.textContent = "Place " + archive
+            + " in this folder on the ComfyUI server. Run install.py with ComfyUI's Python.";
         panel.folder.textContent = directory;
     }
-    node.setSize([node.size[0], Math.max(node.size[1], node.computeSize()[1])]);
+    node.setSize([node.size[0], node.computeSize()[1]]);
     node.setDirtyCanvas(true, true);
 }
 
 function showProgress(panel, event) {
-    if (event.phase === "zip" && event.total > 0) {
-        panel.progress.max = event.total;
-        panel.progress.value = event.read;
-        panel.phase.textContent = "Verifying backup ZIP · " + Math.floor(100 * event.read / event.total) + "%";
-    } else {
-        panel.progress.removeAttribute("value");
-        panel.phase.textContent = "Checking runtime files on this ComfyUI server…";
-    }
+    panel.phase.textContent = event.phase === "cuda"
+        ? "Starting Tela and checking CUDA…"
+        : "Checking runtime files on this ComfyUI server…";
 }
 
 async function readEvents(response, onProgress, onActivity) {

@@ -55,6 +55,33 @@ def find_executable() -> Path:
     raise FileNotFoundError("Tela was not found. Run this plugin's install.py on Windows x64, or set TELA_EXECUTABLE.")
 
 
+def probe_tela_runtime(executable: Path):
+    try:
+        result = subprocess.run(
+            [str(executable), "doctor", "--json"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=20,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("Tela did not respond to the CUDA check within 20 seconds.") from error
+    except OSError as error:
+        raise RuntimeError(f"Could not start Tela: {error}") from error
+
+    try:
+        report = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        detail = result.stderr.strip() or f"exit code {result.returncode}"
+        raise RuntimeError(f"Tela did not return a diagnostic report: {detail[:500]}") from error
+    if not isinstance(report, dict) or report.get("abi_version") != 2:
+        raise RuntimeError("This Tela runtime is incompatible. The plugin requires H3 ABI 2.")
+    # The CLI's top-level status also requires its own model folder and FFmpeg.
+    # ComfyUI locates weights and handles sampler input/output separately.
+    gpu = report.get("gpu") or {}
+    if not isinstance(gpu, dict) or gpu.get("ok") is not True:
+        raise RuntimeError("Tela started, but it could not initialize an NVIDIA CUDA device.")
+    return gpu
+
+
 def validate_reference_inputs(mode, *, primary_picture, extra_picture_count, guide, audio):
     if mode != "Ref2VA" and (extra_picture_count or guide or audio):
         raise ValueError("Extra reference pictures, a guide video and reference audio require Ref2VA.")

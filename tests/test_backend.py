@@ -1,9 +1,29 @@
 import pathlib
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import backend
+
+
+class RuntimeProbeTest(unittest.TestCase):
+    @patch.object(backend.subprocess, "run")
+    def test_accepts_cuda_and_abi_when_cli_model_scan_fails(self, run):
+        run.return_value = Mock(returncode=1, stdout='{"ok":false,"abi_version":2,"gpu":{"ok":true,"name":"Test GPU"}}')
+        self.assertEqual(backend.probe_tela_runtime(pathlib.Path("tela.exe"))["name"], "Test GPU")
+
+    @patch.object(backend.subprocess, "run")
+    def test_rejects_unavailable_cuda(self, run):
+        run.return_value = Mock(returncode=1, stdout='{"ok":false,"abi_version":2,"gpu":{"ok":false}}')
+        with self.assertRaisesRegex(RuntimeError, "CUDA"):
+            backend.probe_tela_runtime(pathlib.Path("tela.exe"))
+
+    @patch.object(backend.subprocess, "run")
+    def test_rejects_wrong_h3_abi(self, run):
+        run.return_value = Mock(returncode=0, stdout='{"ok":true,"abi_version":1,"gpu":{"ok":true}}')
+        with self.assertRaisesRegex(RuntimeError, "ABI"):
+            backend.probe_tela_runtime(pathlib.Path("tela.exe"))
 
 
 class SamplerAudioTest(unittest.TestCase):

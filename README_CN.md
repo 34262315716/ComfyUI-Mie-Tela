@@ -8,7 +8,7 @@
 
 1. 在 **Mie V9 启动器**或 **ComfyUI Manager** 里通过 Git URL 安装 [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git)。管理器会执行插件的安装脚本。部分 Manager 设置会等到下次启动 ComfyUI 时执行。
 2. 等待安装器下载并校验 **Tela v0.4.8 Windows x64** 运行时，约 **618 MB**。运行时解压到插件内的 `.runtime/tela-v0.4.8`，重复安装时可直接复用。
-3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击节点上的 **Check Runtime** 按钮。节点直接检查当前 ComfyUI 服务器，显示 ZIP 校验进度和结果。缺少运行时时，按节点里的下载和安装指引操作。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
+3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。节点在当前 ComfyUI 服务器上检查运行时文件，并试启动 Tela 验证 CUDA。缺少运行时时，节点会提供官方下载和安装指引。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
 
 手工安装时，把仓库克隆到 `ComfyUI/custom_nodes`，再用 ComfyUI 自带的 Python 在插件目录执行 `python install.py`。以下命令适用于标准 Windows 便携版，请在插件目录执行。
 
@@ -20,7 +20,7 @@
 
 1. 结束当前安装任务。从 [Tela 官方 GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 或 [夸克网盘备用下载](https://pan.quark.cn/s/bdd6b7526ce2) 获取 **v0.4.8** 的 `tela-windows-x86_64.zip`。
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
-3. 重新运行 `install.py`。安装脚本会优先校验并解压根目录里的 ZIP。**Tela Check Runtime 🐑** 会分别显示运行时和备用 ZIP 的状态。
+3. 重新运行 `install.py`。安装脚本会优先校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
 **Tela Render 🐑** 需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。已经有 Tela 时，也可以用 `TELA_EXECUTABLE` 指向完整发行目录中的程序。自动安装和检查节点面向 Windows x64。
 
@@ -28,7 +28,7 @@
 
 | 节点 | 用途 |
 | --- | --- |
-| **Tela Check Runtime 🐑** | 独立输出节点。点击 **Check Runtime** 检查运行时文件并校验本地备用 ZIP，结果会显示在节点上。 |
+| **Tela Check Runtime 🐑** | 点击 **Check Runtime** 检查运行时文件、Tela 启动和 CUDA 初始化。 |
 | **Tela FL2VA Sampler 🐑** | 文生视频及首尾帧生成。可按需接 `First Frame` 和 `Last Frame`。 |
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Add LoRA 🐑** | 向 LoRA 栈添加一项，分别设置权重和应用方式。将最后一个节点的输出接到采样器。 |
@@ -47,6 +47,8 @@
 ## 模型文件
 
 节点会读取 ComfyUI 的模型目录，以及 `extra_model_paths.yaml` 里配置的外置模型目录。
+
+FL2VA 和 Ref2VA 节点都可在 **Text Encoder**、**Video VAE** 和 **Audio VAE** 下拉框中选择已登记的权重文件。默认 `auto` 按下表查找。视频 VAE 在一采默认用 INT8，在二采用到参考图或视频编码时默认用 FP16。工作流里单独的 **VAE Decode** 仍使用它连接的 VAE。
 
 | ComfyUI 目录 | 文件 |
 | --- | --- |
