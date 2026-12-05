@@ -6,6 +6,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import backend
 
 
+class SamplerAudioTest(unittest.TestCase):
+    def test_keep_audio_selects_forced_and_takes_priority(self):
+        keep_audio, reference_audio = object(), object()
+        self.assertEqual(backend.sampler_generation_audio(keep_audio, reference_audio), ("forced", keep_audio))
+
+    def test_reference_audio_alone_remains_a_generation_reference(self):
+        reference_audio = object()
+        self.assertEqual(backend.sampler_generation_audio(None, reference_audio), ("generate", reference_audio))
+        self.assertEqual(backend.sampler_generation_audio(None, None), ("generate", None))
+
+
 class RenderCommandTest(unittest.TestCase):
     def command(self, **changes):
         parameters = dict(

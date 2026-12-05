@@ -65,6 +65,12 @@ def validate_reference_inputs(mode, *, primary_picture, extra_picture_count, gui
         raise ValueError("Reference audio needs at least one picture or guide video.")
 
 
+def sampler_generation_audio(keep_audio, reference_audio):
+    if keep_audio is not None:
+        return "forced", keep_audio
+    return "generate", reference_audio
+
+
 def render_command(
     *, executable, weights, prompt_file, output, mode, width, height, frames,
     steps, seed, sampler, shift, lora_strength, audio, vram_budget,

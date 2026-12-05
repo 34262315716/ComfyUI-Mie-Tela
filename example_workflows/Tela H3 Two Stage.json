@@ -424,23 +424,6 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "audio_mode",
-          "locked": null,
-          "name": "audio_mode",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "audio_mode"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
           "localized_name": "lora_stack",
           "locked": null,
           "name": "lora_stack",
@@ -608,8 +591,7 @@
         1,
         66,
         "randomize",
-        "12gb",
-        "generate"
+        "12gb"
       ],
       "widgets_values_named": {
         "start_from": "empty latent",
@@ -2388,7 +2370,7 @@
       6,
       0,
       4,
-      11,
+      10,
       "MIE_TELA_LORA_STACK"
     ],
     [
@@ -2396,7 +2378,7 @@
       1,
       0,
       4,
-      13,
+      12,
       "IMAGE"
     ],
     [
@@ -2404,7 +2386,7 @@
       2,
       0,
       4,
-      14,
+      13,
       "IMAGE"
     ],
     [

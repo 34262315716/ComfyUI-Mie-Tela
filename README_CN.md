@@ -38,8 +38,9 @@
 ## 连接多个 LoRA 和参考素材
 
 - **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器。`pika_6` 只选择六步采样计划，Pika LoRA 也用同一个插口。
-- **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Reference Pictures** 可按顺序接最多 **9 张**，依次对应 `<Picture 1>`、`<Picture 2>` 等。
-- **参考视频和音频**。Ref2VA 的 **Reference Video** 和 **Reference Audio** 各接一段。参考音频需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。空 latent 生成时，`generate` 根据参考生成声音，`forced` 优先使用独立音频，其次使用引导视频的音轨。
+- **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
+- **参考视频和音频**。Ref2VA 的 **Add Reference Video** 和 **Add Reference Audio** 各接一段，接入后显示 **Video 1** 和 **Audio 1**。参考音频需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。
+- **Keep Audio**。FL2VA 和 Ref2VA 都可以接入要保留的音轨。空 latent 生成时优先将这条音轨作为成片声音，二采时固定并输出这条音轨。插口留空时自动处理音频，包括按参考生成新音频或沿用输入 latent 内已有的音轨。
 
 [MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。插件使用的 Tela v0.4.8 每次渲染接收 1 段引导视频和 1 段独立音频。
 
@@ -60,7 +61,7 @@
 - [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) 生成并保存视频，可按需连接首帧或尾帧。选好模型和 LoRA，宽高取 32 的倍数，帧数取 `17 × n + 5`。
 - [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) 先用 Pika Ref2VA 以 480 × 864 一采，再把 latent 放大到 704 × 1280，用 FL2VA、TaoMate（强度 0.75）、Euler 3 步和降噪 0.2 二采。导入后换成你自己的两张参考图。示例还需要 H3 3D latent 放大模型和 FP16 视频 VAE。成片沿用一采音轨。
 
-- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) 演示两个 LoRA 串联、双图、引导视频和独立音频。导入后换成自己的四份输入素材。
+- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) 演示两个 LoRA 串联、双图、引导视频和通过 **Keep Audio** 保留的独立音轨。导入后换成自己的四份输入素材。
 
 ### 两阶段接线
 

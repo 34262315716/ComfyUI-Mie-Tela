@@ -7,7 +7,7 @@ import folder_paths
 import torch
 from comfy_api.latest import io
 
-from .backend import validate_reference_inputs
+from .backend import sampler_generation_audio, validate_reference_inputs
 from .latent_node import generate_latent
 from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, checkpoint_names,
@@ -82,8 +82,7 @@ def sampler_schema(node_id, display_name, model_type=None):
         media = [io.Image.Input("first_frame", optional=True, display_name="First Frame"),
                  io.Image.Input("last_frame", optional=True, display_name="Last Frame")]
     elif model_type == "Ref2VA":
-        media = [*ref2va_inputs(), io.Combo.Input("audio_mode", options=["generate", "forced"],
-                    tooltip="For empty-latent generation. Forced audio uses the connected reference audio or guide soundtrack.")]
+        media = ref2va_inputs()
     else:
         media = [io.Image.Input("reference_image", optional=True, display_name="First Frame / Picture 1"),
                  io.Image.Input("last_frame", optional=True, display_name="Last Frame (FL2VA)"),
@@ -110,7 +109,7 @@ def sampler_schema(node_id, display_name, model_type=None):
             TelaLoRAStack.Input("lora_stack", optional=True, tooltip="Connect zero or more chained Tela Add LoRA nodes."),
             *media,
             io.Audio.Input("source_audio", optional=True, display_name="Keep Audio",
-                           tooltip="Audio carried through an input-latent pass, separate from reference audio."),
+                           tooltip="Use this as the output soundtrack. Leave unconnected for automatic audio handling."),
         ],
         outputs=[io.Latent.Output("video_latent"), io.Audio.Output("audio")],
     )
@@ -148,7 +147,7 @@ class TelaH3Sampler(io.ComfyNode):
 
 def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, steps, denoise, seed,
               vram_budget, lora_stack=None, reference_image=None, last_frame=None, reference_images=None,
-              reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0, audio_mode="generate"):
+              reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0):
     video, audio_latent = split_latents(samples)
     geometry = video_geometry(video)
     if denoise == 0:
@@ -173,9 +172,10 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         if torch.count_nonzero(video) or (audio_latent is not None and torch.count_nonzero(audio_latent)):
             raise ValueError("This H3 latent contains samples. Set start_from to input latent.")
         knots = ",".join(format(sigma, ".8g") for sigma in sigmas.tolist())
+        audio_mode, audio_input = sampler_generation_audio(source_audio, reference_audio)
         latent, audio, _ = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
-            pictures, reference_video, reference_audio, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
+            pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
         )
         return io.NodeOutput(latent, audio)
 
