@@ -57,10 +57,10 @@ The nodes use ComfyUI’s model folders and any extra folders defined in `extra_
 
 ## Example workflows
 
-- [Tela FL2VA](example_workflows/Tela%20FL2VA.json) generates and saves a video. Connect a first or last frame if needed. Select a matching model and LoRA, dimensions divisible by 32 and a frame count of `17 × n + 5`.
+- [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) generates and saves a video. Connect a first or last frame if needed. Select a matching model and LoRA, dimensions divisible by 32 and a frame count of `17 × n + 5`.
 - [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) runs Pika Ref2VA at 480 × 864, upsamples the latent to 704 × 1280 and refines it with FL2VA, TaoMate (strength 0.75), Euler, 3 steps and 0.2 denoise. Replace the two input images with your own. This workflow also uses the H3 3D latent upscaler and the FP16 video VAE. The final video keeps the first-stage audio.
 
-- [Tela Ref2VA References](example_workflows/Tela%20Ref2VA%20References.json) shows a two-LoRA stack, two images, a guide video and standalone audio. Replace the example input files after importing it.
+- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) shows a two-LoRA stack, two images, a guide video and standalone audio. Replace the example input files after importing it.
 
 ### Two-stage wiring
 

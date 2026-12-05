@@ -57,10 +57,10 @@
 
 ## 示例工作流
 
-- [Tela FL2VA](example_workflows/Tela%20FL2VA.json) 生成并保存视频，可按需连接首帧或尾帧。选好模型和 LoRA，宽高取 32 的倍数，帧数取 `17 × n + 5`。
+- [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) 生成并保存视频，可按需连接首帧或尾帧。选好模型和 LoRA，宽高取 32 的倍数，帧数取 `17 × n + 5`。
 - [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) 先用 Pika Ref2VA 以 480 × 864 一采，再把 latent 放大到 704 × 1280，用 FL2VA、TaoMate（强度 0.75）、Euler 3 步和降噪 0.2 二采。导入后换成你自己的两张参考图。示例还需要 H3 3D latent 放大模型和 FP16 视频 VAE。成片沿用一采音轨。
 
-- [Tela Ref2VA 多参考](example_workflows/Tela%20Ref2VA%20References.json) 演示两个 LoRA 串联、双图、引导视频和独立音频。导入后换成自己的四份输入素材。
+- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) 演示两个 LoRA 串联、双图、引导视频和独立音频。导入后换成自己的四份输入素材。
 
 ### 两阶段接线
 
