@@ -55,14 +55,26 @@ def video_shape(width, height, frames, latent_floats):
 
 
 def pika_options(job):
-    return [
+    loras = [f"{job['lora']}:1.0:branch"]
+    loras.extend(f"{item['path']}:{item['strength']:g}:{item['mode']}" for item in job.get("extra_loras", ()))
+    return generation_options(dict(job, sampler="lcm", knots=PIKA_KNOTS, loras=loras))
+
+
+def generation_options(job):
+    knots = job["knots"]
+    options = [
         f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
         f"video-vae={job['video_vae']}", f"video-vae-decode={job['video_vae']}",
         f"audio-vae={job['audio_vae']}", f"tokenizer={job['tokenizer']}",
-        f"vram-budget={job['vram_budget']}", "sampler=lcm", "steps=6",
-        f"knots={PIKA_KNOTS}", "shift=12/3", "audio=generate",
-        "lora=none", f"lora={job['lora']}:1.0:branch",
+        f"vram-budget={job['vram_budget']}", f"sampler={job['sampler']}", f"steps={len(knots.split(',')) - 1}",
+        f"knots={knots}", f"shift={job.get('shift', '12/3')}", f"audio={job.get('audio_mode', 'generate')}",
+        "preview=off", "lora=none",
     ]
+    for key in ("first_frame", "last_frame"):
+        if job.get(key):
+            options.append(f"{key.replace('_', '-')}={job[key]}")
+    options.extend(f"lora={spec}" for spec in job["loras"])
+    return options
 
 
 def bind(library):
@@ -95,7 +107,8 @@ def render(job, output):
     with dll_search:
         library = c.CDLL(str(path))
         bind(library)
-        options = [s.encode("utf-8") for s in pika_options(job)]
+        options = generation_options(job) if "sampler" in job else pika_options(job)
+        options = [s.encode("utf-8") for s in options]
         native_options = (c.c_char_p * len(options))(*options)
         references = []
         for image_path in job["references"]:
@@ -110,6 +123,16 @@ def render(job, output):
             frames=job["frames"], seed=job["seed"], sheets=pictures, sheet_count=len(pictures),
             cfg_scale=1.0,
         )
+        if job.get("guide"):
+            guide = np.load(job["guide"], mmap_mode="r", allow_pickle=False)
+            inputs.guide = guide.ctypes.data_as(RGB)
+            inputs.guide_frames, inputs.guide_height, inputs.guide_width = guide.shape[:3]
+            inputs.guide_fps = job["guide_fps"]
+        if job.get("sound"):
+            sound = np.load(job["sound"], mmap_mode="r", allow_pickle=False)
+            inputs.audio = sound.ctypes.data_as(PCM)
+            inputs.audio_samples, inputs.audio_channels = sound.shape
+            inputs.audio_rate = job["sound_rate"]
         engine = library.h3_open(native_options, len(options))
         if not engine:
             raise RuntimeError(library.h3_error(None).decode("utf-8", errors="replace"))
@@ -121,10 +144,12 @@ def render(job, output):
             if not result.latent or not result.frames or not result.audio or result.audio_samples < 1:
                 raise RuntimeError("Tela produced an incomplete video latent, preview or audio.")
             latent = np.ctypeslib.as_array(result.latent, shape=(result.latent_floats,)).reshape(shape)
-            frames_shape = (result.frame_count, result.height, result.width, 3)
-            frames = np.ctypeslib.as_array(result.frames, shape=(int(np.prod(frames_shape)),)).reshape(frames_shape)
             audio = np.ctypeslib.as_array(result.audio, shape=(result.audio_samples * 2,)).reshape(-1, 2)
-            np.savez(output, latent=latent, frames=frames, audio=audio, audio_rate=result.audio_rate)
+            data = dict(latent=latent, audio=audio, audio_rate=result.audio_rate)
+            if job.get("preview", True):
+                frames_shape = (result.frame_count, result.height, result.width, 3)
+                data["frames"] = np.ctypeslib.as_array(result.frames, shape=(int(np.prod(frames_shape)),)).reshape(frames_shape)
+            np.savez(output, **data)
         finally:
             library.h3_close(engine)
 

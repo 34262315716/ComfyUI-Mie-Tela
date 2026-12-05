@@ -49,6 +49,41 @@ class RenderCommandTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "last frame"):
             self.command(mode="Ref2VA")
 
+    def test_ref2va_passes_ordered_images_one_video_and_one_audio(self):
+        picture = pathlib.Path("F:/Some Job/second.png")
+        video = pathlib.Path("F:/Some Job/guide.mp4")
+        audio = pathlib.Path("F:/Some Job/voice.wav")
+        command = self.command(mode="Ref2VA", last_frame=None, reference_images=(picture,),
+                               reference_video=video, reference_audio=audio)
+        refs = [command[index + 1] for index, flag in enumerate(command) if flag == "--ref"]
+        self.assertEqual(refs, [str(pathlib.Path("F:/Some Job/first.png")), str(picture), str(audio)])
+        self.assertEqual(command[command.index("--guide") + 1], str(video))
+        self.assertEqual(command[command.index("--audio") + 1], "generate")
+
+    def test_lora_stack_keeps_order_and_per_item_mode(self):
+        second = pathlib.Path("F:/Some Job/style.safetensors")
+        third = pathlib.Path("F:/Some Job/identity.safetensors")
+        command = self.command(extra_loras=(backend.LoRA(second, 0.5, "fold"), backend.LoRA(third, 0.7)))
+        loras = [command[index + 1] for index, flag in enumerate(command) if flag == "--lora"]
+        self.assertEqual(loras, ["none", str(pathlib.Path("F:/H3/turbo.safetensors")) + ":1:branch",
+                                 str(second) + ":0.5:fold", str(third) + ":0.7:branch"])
+
+    def test_fl2va_rejects_ref2va_fields(self):
+        with self.assertRaisesRegex(ValueError, "Ref2VA"):
+            self.command(reference_video=pathlib.Path("F:/Some Job/guide.mp4"))
+
+    def test_ref2va_allows_nine_images_but_rejects_the_tenth(self):
+        pictures = tuple(pathlib.Path(f"F:/ref-{index}.png") for index in range(9))
+        command = self.command(mode="Ref2VA", last_frame=None, reference_image=None, reference_images=pictures)
+        self.assertEqual(command.count("--ref"), 9)
+        with self.assertRaisesRegex(ValueError, "nine"):
+            self.command(mode="Ref2VA", last_frame=None, reference_images=pictures)
+
+    def test_ref2va_rejects_audio_without_a_visual_reference(self):
+        with self.assertRaisesRegex(ValueError, "picture or guide video"):
+            self.command(mode="Ref2VA", last_frame=None, reference_image=None,
+                         reference_audio=pathlib.Path("F:/voice.wav"))
+
     def test_invalid_frame_count_or_dimensions_fail_before_launch(self):
         with self.assertRaisesRegex(ValueError, "17"):
             self.command(frames=72)

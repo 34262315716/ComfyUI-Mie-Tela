@@ -1,50 +1,72 @@
 # ComfyUI-Mie-Tela
 
-在 ComfyUI 中调用 Sfumato Tela 生成 MiniMax H3 视频。节点返回带音频的原生 VIDEO，可接 Save Video 保存 MP4。
+[English](README.md) | [简体中文](README_CN.md)
 
-## 安装
+Run MiniMax H3 video generation with the [Sfumato Tela](https://github.com/sfumato-ai/tela) runtime in ComfyUI. The two-stage workflow uses ComfyUI's H3 latent upscaler between two Tela sampling passes.
 
-Windows x64 可用 V9 启动器的插件管理或 ComfyUI Manager 安装。管理器会调用本插件的 install.py，从 [Tela 官方 v0.4.8 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 下载约 618 MB 的运行时，校验 SHA-256 后解压到 .runtime/tela-v0.4.8。已装好的运行时会直接复用。旧的本地 ZIP 若校验通过，也可免下载复用。
+## Install on Windows
 
-手工把插件放进 custom_nodes 后，用 ComfyUI 自己的 Python 在插件目录执行 python install.py，即可走同样的准备流程。某些 Manager 配置会在下一次启动时执行安装脚本。安装日志会显示下载和校验进度。
+1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
+2. Let the installer download and verify the Windows x64 Tela **v0.4.8** package (about **618 MB**). It extracts the runtime to the plugin’s `.runtime/tela-v0.4.8` folder and reuses it on subsequent installs.
+3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click its **Check Runtime** button. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
-如果官网下载太慢或失败，先结束正在运行的安装任务。把完整的 v0.4.8 官方 `tela-windows-x86_64.zip` 放在插件根目录，和 `install.py` 同级，然后重新执行 `install.py`。脚本会优先校验并解压该 ZIP。下载和解压的半成品留在临时目录，无需手动删除即可重试。
+For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
 
-ComfyUI 进程的 PATH 需要能找到 ffmpeg 和 ffprobe。V9 测试环境已具备这两个工具。可通过 TELA_EXECUTABLE 指定其他完整的 Tela 发行目录中的可执行文件。非 Windows x64 环境继续使用手工准备的 Tela。
+```powershell
+..\..\..\python_embeded\python.exe install.py
+```
 
-插件通过 ComfyUI 的模型路径查找权重，支持 extra_model_paths.yaml，也支持文件在不同盘。主模型和 LoRA 通过下拉框选择，其余按文件名自动查找。
+### If the automatic download is slow or fails
 
-| ComfyUI 目录 | 所需文件 |
+1. End the current installation attempt. Get `tela-windows-x86_64.zip` for **v0.4.8** from [GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) or the [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2).
+2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
+3. Run `install.py` again. It prioritizes the ZIP in the plugin root, checks its SHA-256, and extracts it. **Tela Check Runtime 🐑** reports the installed runtime and the ZIP separately.
+
+ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render 🐑**. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path. Automatic setup and the check node target Windows x64.
+
+## Nodes
+
+| Node | Use |
 | --- | --- |
-| diffusion_models | 兼容 Tela 的 H3 FL2VA 或 Ref2VA 视频 checkpoint |
-| text_encoders | qwen3vl_32b_minimax_h3_int8_convrot.safetensors |
-| vae | minimax_h3_video_vae_int8_convrot.safetensors |
-| vae | minimax_h3_audio_vae_fp32.safetensors |
-| loras | 可选，与 checkpoint 和采样设定匹配的 H3 LoRA |
+| **Tela Check Runtime 🐑** | Standalone output node. Click **Check Runtime** to check the installed files and verify a local backup ZIP. The result appears on the node. |
+| **Tela FL2VA Sampler 🐑** | Text-to-video and keyframe generation. Connect an optional `First Frame` or `Last Frame`. |
+| **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
+| **Tela Add LoRA 🐑** | Adds one LoRA with its own weight and application mode. Connect the last node's output to either sampler. |
 
-## 工作流
+Both samplers support `empty latent` for generation and `input latent` for refinement. Both return a video `LATENT` and audio.
 
-加载 example_workflows/Tela FL2VA.json 后，确认下拉框里的 checkpoint 和 LoRA 在本机存在。若模型路径名称与你的不同，在下拉框重新选择。
+## Connect references and LoRAs
 
-- FL2VA 可做文生视频。把 Load Image 接到 reference_image 即可指定首帧，也可单独接 last_frame 指定尾帧。
-- Ref2VA 把 reference_image 作为画面参考，可在提示词里用 <Picture 1> 指代。每个图像输入接一张图。
-- 尺寸需为 32 的倍数。帧数用 17 × n + 5，例如 73 或 124。切换 LoRA 时同时核对采样器、shift 和步数。
-- Tela Render 的 VIDEO 输出接 Save Video，成片进入 ComfyUI 的 output 目录。失败时错误中会给出 Tela 日志的位置。
+- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler. The `pika_6` preset selects the six-step schedule. Add the Pika LoRA through the same socket.
+- **Images**. FL2VA uses **First Frame** and **Last Frame** for the opening and closing frames. Ref2VA takes up to **nine** images in **Reference Pictures**, in order from `<Picture 1>` onward.
+- **Video and audio**. Ref2VA takes one clip per **Reference Video** and **Reference Audio** socket. Pair audio with a picture or guide video. Use `<Video 1>` and `<Audio 1>` in the prompt. When generating from an empty latent, `generate` conditions new audio on the reference, and `forced` uses the standalone audio or the guide soundtrack.
 
-每次执行使用独立 Tela 子进程。执行前会卸载 ComfyUI 缓存的模型以释放显存。4/8 步加速依赖对应 LoRA，示例用 8 步 FL2VA Turbo。
+The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The bundled Tela v0.4.8 accepts one guide video and one independent audio clip per render.
 
-## 两阶段采样
+## Model files
 
-加载 example_workflows/Tela H3 Two Stage.json。更换两张参考图和共享提示词后，可分别保存一采和二采成片。示例用 73 帧，一采 480 × 864，二采 704 × 1280。
+The nodes use ComfyUI’s model folders and any extra folders defined in `extra_model_paths.yaml`.
 
-1. Tela Pika Latent (Ref2VA) 用 Pika 的六步 LCM 和固定 sigma 调度。它从 Tela 的 H3 ABI v2 读取原始视频 latent、预览帧和第一阶段的 PCM 音频。
-2. ComfyUI 原生 MiniMax H3 Latent Upscale With Model 放大视频 latent，再用 FL2VA Pruned INT8、TaoMate 3 步 LoRA（强度 0.75）、Euler、降噪 0.2 二次采样。
-3. 二采使用音频 VAE 把一采 PCM 编码成音频 latent，供联合模型采样。最终视频沿用一采 PCM 音轨。
+| ComfyUI folder | File |
+| --- | --- |
+| `diffusion_models` | A Tela-compatible H3 FL2VA or Ref2VA video checkpoint. The examples use Pruned INT8. |
+| `text_encoders` | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
+| `vae` | `minimax_h3_video_vae_int8_convrot.safetensors`, `minimax_h3_audio_vae_fp32.safetensors`, and `minimax_h3_video_vae_fp16.safetensors` for example decoding. |
+| `loras` | A compatible H3 LoRA for your sampler preset. The two-stage workflow uses Pika Ref2VA and TaoMate 3-step. |
+| `latent_upscale_models` | `minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors` for the two-stage workflow. |
 
-需要 Tela 发行里的 h3.dll 和 tokenizer、Pika Ref2VA LoRA、FL2VA 权重、TaoMate LoRA，以及 H3 专用 3D latent 放大权重。此示例用 ComfyUI 原生的 FP16 视频 VAE 解码二采结果。
+## Example workflows
 
-## 检查
+- [Tela FL2VA](example_workflows/Tela%20FL2VA.json) generates and saves a video. Connect a first or last frame if needed. Select a matching model and LoRA, dimensions divisible by 32 and a frame count of `17 × n + 5`.
+- [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) runs Pika Ref2VA at 480 × 864, upsamples the latent to 704 × 1280 and refines it with FL2VA, TaoMate (strength 0.75), Euler, 3 steps and 0.2 denoise. Replace the two input images with your own. This workflow also uses the H3 3D latent upscaler and the FP16 video VAE. The final video keeps the first-stage audio.
 
-在插件目录运行 python -m unittest discover -s tests -v。
+- [Tela Ref2VA References](example_workflows/Tela%20Ref2VA%20References.json) shows a two-LoRA stack, two images, a guide video and standalone audio. Replace the example input files after importing it.
 
-已在 V9 ComfyUI 0.47.0、Tela 0.4.8 和 RTX 5080 上验证 FL2VA 首帧图生视频。用现有 Pruned INT8、Turbo 8 步 LoRA 和 12 GB 预算，输出 512 × 320、24 fps、124 帧 MP4。V9 的 Save Video 直接保存了 H.264 视频和 AAC 音轨。另以 25 步 base FL2VA 跑通 73 帧文生视频，并确认 MP4 中有非静音音频。
+### Two-stage wiring
+
+1. **Stage 1.** Connect **Empty MiniMax H3 AV Latent** to **Tela Ref2VA Sampler 🐑** and select `empty latent`. The example uses `pika_6`, denoise 1.0, and an external Pika LoRA.
+2. **Stage 2.** Upscale the first video `LATENT` and connect it to **Tela FL2VA Sampler 🐑** with `input latent`. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. Connect Stage 1 audio to **Keep Audio** to carry it through to the saved video.
+
+## Development checks
+
+Run `python -m unittest discover -s tests -v` from the plugin root. The reference environment is V9 ComfyUI 0.47.0 on Windows x64 with Tela 0.4.8 and an RTX 5080.

@@ -7,6 +7,9 @@ import shutil
 import subprocess
 
 
+MAX_REFERENCE_IMAGES = 9
+
+
 @dataclass(frozen=True)
 class Weights:
     checkpoint: Path
@@ -14,6 +17,16 @@ class Weights:
     video_vae: Path
     audio_vae: Path
     lora: Path | None = None
+
+
+@dataclass(frozen=True)
+class LoRA:
+    path: Path
+    strength: float
+    mode: str = "branch"
+
+    def argument(self) -> str:
+        return f"{self.path}:{self.strength:g}:{self.mode}"
 
 
 def find_executable() -> Path:
@@ -42,10 +55,21 @@ def find_executable() -> Path:
     raise FileNotFoundError("Tela was not found. Run this plugin's install.py on Windows x64, or set TELA_EXECUTABLE.")
 
 
+def validate_reference_inputs(mode, *, primary_picture, extra_picture_count, guide, audio):
+    if mode != "Ref2VA" and (extra_picture_count or guide or audio):
+        raise ValueError("Extra reference pictures, a guide video and reference audio require Ref2VA.")
+    picture_count = int(primary_picture) + extra_picture_count
+    if picture_count > MAX_REFERENCE_IMAGES:
+        raise ValueError("Ref2VA takes at most nine reference pictures across all image inputs.")
+    if audio and not (picture_count or guide):
+        raise ValueError("Reference audio needs at least one picture or guide video.")
+
+
 def render_command(
     *, executable, weights, prompt_file, output, mode, width, height, frames,
     steps, seed, sampler, shift, lora_strength, audio, vram_budget,
-    reference_image=None, last_frame=None,
+    reference_image=None, last_frame=None, reference_images=(),
+    reference_video=None, reference_audio=None, extra_loras=(),
 ) -> list[str]:
     if width <= 0 or height <= 0 or width % 32 or height % 32:
         raise ValueError("Width and height must be positive multiples of 32.")
@@ -53,6 +77,12 @@ def render_command(
         raise ValueError("H3 video frames must be 17 × n + 5, for example 73 or 124.")
     if mode == "Ref2VA" and last_frame is not None:
         raise ValueError("The last frame input is available only with FL2VA.")
+    validate_reference_inputs(
+        mode, primary_picture=reference_image is not None, extra_picture_count=len(reference_images),
+        guide=reference_video is not None, audio=reference_audio is not None,
+    )
+    if audio == "forced" and reference_video is None and reference_audio is None:
+        raise ValueError("Forced audio requires a reference audio clip or a guide video with sound.")
 
     command = [
         str(executable), "render",
@@ -68,11 +98,18 @@ def render_command(
         "--vram-budget", vram_budget, "--preview", "off", "--lora", "none",
         "-o", str(output),
     ]
-    if weights.lora is not None:
-        command.extend(["--lora", f"{weights.lora}:{lora_strength:g}:branch"])
+    loras = (LoRA(weights.lora, lora_strength), *extra_loras) if weights.lora is not None else extra_loras
+    for lora in loras:
+        command.extend(["--lora", lora.argument()])
     if reference_image is not None:
         flag = "--first-frame" if mode == "FL2VA" else "--ref"
         command.extend([flag, str(reference_image)])
+    for picture in reference_images:
+        command.extend(["--ref", str(picture)])
+    if reference_video is not None:
+        command.extend(["--guide", str(reference_video)])
+    if reference_audio is not None:
+        command.extend(["--ref", str(reference_audio)])
     if last_frame is not None:
         command.extend(["--last-frame", str(last_frame)])
     return command

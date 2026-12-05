@@ -1,8 +1,8 @@
 {
-  "id": "567bb5f7-81ba-4c09-b010-c6947eac0295",
+  "id": "4af2dcd2-a358-4731-9743-6a3f1671ca7d",
   "revision": 0,
-  "last_node_id": 24,
-  "last_link_id": 32,
+  "last_node_id": 25,
+  "last_link_id": 20,
   "nodes": [
     {
       "id": 1,
@@ -57,8 +57,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            2,
-            14
+            4
           ]
         },
         {
@@ -140,8 +139,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            3,
-            15
+            5
           ]
         },
         {
@@ -223,8 +221,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            1,
-            11
+            1
           ]
         }
       ],
@@ -237,23 +234,72 @@
     },
     {
       "id": 4,
-      "type": "MieTelaPikaLatent",
+      "type": "MieTelaRef2VASampler",
       "pos": [
-        520,
-        130
+        880,
+        120
       ],
       "size": [
-        400,
-        296
+        480,
+        508
       ],
       "flags": {},
-      "order": 10,
+      "order": 8,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
-        "Node name for S&R": "MieTelaPikaLatent"
+        "Node name for S&R": "MieTelaRef2VASampler"
       },
       "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "H3 Latent",
+          "locked": null,
+          "name": "samples",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT",
+          "pos": null,
+          "link": 2
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "start_from",
+          "locked": null,
+          "name": "start_from",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "start_from"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "video_shift",
+          "locked": null,
+          "name": "video_shift",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "FLOAT",
+          "widget": {
+            "name": "video_shift"
+          },
+          "link": null
+        },
         {
           "color_off": null,
           "color_on": null,
@@ -293,15 +339,15 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "width",
+          "localized_name": "sampler",
           "locked": null,
-          "name": "width",
+          "name": "sampler",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "INT",
+          "type": "COMBO",
           "widget": {
-            "name": "width"
+            "name": "sampler"
           },
           "link": null
         },
@@ -310,15 +356,15 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "height",
+          "localized_name": "steps",
           "locked": null,
-          "name": "height",
+          "name": "steps",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "INT",
           "widget": {
-            "name": "height"
+            "name": "steps"
           },
           "link": null
         },
@@ -327,15 +373,15 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "frames",
+          "localized_name": "denoise",
           "locked": null,
-          "name": "frames",
+          "name": "denoise",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "INT",
+          "type": "FLOAT",
           "widget": {
-            "name": "frames"
+            "name": "denoise"
           },
           "link": null
         },
@@ -378,30 +424,137 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "reference_image",
+          "localized_name": "audio_mode",
           "locked": null,
-          "name": "reference_image",
+          "name": "audio_mode",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "link": 2
+          "type": "COMBO",
+          "widget": {
+            "name": "audio_mode"
+          },
+          "link": null
         },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "reference_image_2",
+          "localized_name": "lora_stack",
           "locked": null,
-          "name": "reference_image_2",
+          "name": "lora_stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "link": 3
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Reference Pictures (Ref2VA)",
+          "locked": null,
+          "name": "reference_images",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMFY_AUTOGROW_V3",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "ref_image_0",
+          "locked": null,
+          "name": "reference_images.ref_image_0",
           "nameLocked": null,
           "removable": null,
           "shape": 7,
           "type": "IMAGE",
           "pos": null,
-          "link": 3
+          "link": 4
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "ref_image_1",
+          "locked": null,
+          "name": "reference_images.ref_image_1",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": 5
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "ref_image_2",
+          "locked": null,
+          "name": "reference_images.ref_image_2",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Reference Video (Ref2VA)",
+          "locked": null,
+          "name": "reference_video",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "VIDEO",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Reference Audio (Ref2VA)",
+          "locked": null,
+          "name": "reference_audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "AUDIO",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Keep Audio",
+          "locked": null,
+          "name": "source_audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "AUDIO",
+          "pos": null,
+          "link": null
         }
       ],
       "outputs": [
@@ -420,7 +573,8 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            6
+            7,
+            19
           ]
         },
         {
@@ -438,653 +592,58 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            5,
-            28,
-            31
-          ]
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "preview_frames",
-          "locked": null,
-          "name": "preview_frames",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "IMAGE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            30
+            10,
+            17
           ]
         }
       ],
+      "title": "Tela H3 Sampler 🐑",
       "widgets_values": [
+        "empty latent",
+        12,
         "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "",
-        480,
-        864,
-        73,
+        "pika_6",
+        6,
+        1,
         66,
         "randomize",
-        "12gb"
+        "12gb",
+        "generate"
       ],
       "widgets_values_named": {
+        "start_from": "empty latent",
+        "video_shift": 12,
         "checkpoint": "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "prompt": "",
-        "width": 480,
-        "height": 864,
-        "frames": 73,
+        "sampler": "pika_6",
+        "steps": 6,
+        "denoise": 1,
         "seed": 66,
         "control_after_generate": "randomize",
-        "vram_budget": "12gb"
+        "vram_budget": "12gb",
+        "audio_mode": "generate"
       }
     },
     {
       "id": 5,
-      "type": "VAELoader",
+      "type": "EmptyMiniMaxH3LatentAV",
       "pos": [
         520,
-        630
+        120
       ],
       "size": [
         270,
-        58
+        110
       ],
       "flags": {},
       "order": 3,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "EmptyMiniMaxH3LatentAV"
       },
       "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae名称",
-          "locked": null,
-          "name": "vae_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "vae_name"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "VAE",
-          "locked": null,
-          "name": "VAE",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            4,
-            13
-          ]
-        }
-      ],
-      "widgets_values": [
-        "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
-      ],
-      "widgets_values_named": {
-        "vae_name": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
-      }
-    },
-    {
-      "id": 6,
-      "type": "VAEEncodeAudio",
-      "pos": [
-        845,
-        630
-      ],
-      "size": [
-        150.6763671875,
-        46
-      ],
-      "flags": {},
-      "order": 13,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "VAEEncodeAudio"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "音频",
-          "locked": null,
-          "name": "audio",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "AUDIO",
-          "pos": null,
-          "link": 5
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae",
-          "locked": null,
-          "name": "vae",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "link": 4
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent",
-          "locked": null,
-          "name": "LATENT",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            7
-          ]
-        }
-      ]
-    },
-    {
-      "id": 7,
-      "type": "LTXVConcatAVLatent",
-      "pos": [
-        1070,
-        630
-      ],
-      "size": [
-        145.08984375,
-        46
-      ],
-      "flags": {},
-      "order": 17,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "LTXVConcatAVLatent"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "video_latent",
-          "locked": null,
-          "name": "video_latent",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 6
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "audio_latent",
-          "locked": null,
-          "name": "audio_latent",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 7
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "latent",
-          "locked": null,
-          "name": "latent",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            9
-          ]
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "LatentUpscaleModelLoader",
-      "pos": [
-        1070,
-        790
-      ],
-      "size": [
-        385,
-        58
-      ],
-      "flags": {},
-      "order": 4,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "LatentUpscaleModelLoader"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "模型",
-          "locked": null,
-          "name": "model_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "model_name"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "LATENT_UPSCALE_MODEL",
-          "locked": null,
-          "name": "LATENT_UPSCALE_MODEL",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT_UPSCALE_MODEL",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            8
-          ]
-        }
-      ],
-      "widgets_values": [
-        "minimax_h3_latent_upscaler_3d_conv_v1\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
-      ],
-      "widgets_values_named": {
-        "model_name": "minimax_h3_latent_upscaler_3d_conv_v1\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
-      }
-    },
-    {
-      "id": 9,
-      "type": "MiniMaxH3LatentUpscaleWithModel",
-      "pos": [
-        1410,
-        630
-      ],
-      "size": [
-        307.3228515625,
-        102
-      ],
-      "flags": {},
-      "order": 19,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "MiniMaxH3LatentUpscaleWithModel"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "模型",
-          "locked": null,
-          "name": "model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT_UPSCALE_MODEL",
-          "pos": null,
-          "link": 8
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "样本",
-          "locked": null,
-          "name": "samples",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 9
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "宽度",
-          "locked": null,
-          "name": "width",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "INT",
-          "widget": {
-            "name": "width"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "高度",
-          "locked": null,
-          "name": "height",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "INT",
-          "widget": {
-            "name": "height"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent",
-          "locked": null,
-          "name": "LATENT",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            24
-          ]
-        }
-      ],
-      "widgets_values": [
-        704,
-        1280
-      ],
-      "widgets_values_named": {
-        "width": 704,
-        "height": 1280
-      }
-    },
-    {
-      "id": 10,
-      "type": "CLIPLoader",
-      "pos": [
-        520,
-        1010
-      ],
-      "size": [
-        270,
-        106
-      ],
-      "flags": {},
-      "order": 5,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "CLIPLoader"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "CLIP名称",
-          "locked": null,
-          "name": "clip_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "clip_name"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "类型",
-          "locked": null,
-          "name": "type",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "type"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "设备",
-          "locked": null,
-          "name": "device",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "device"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "CLIP",
-          "locked": null,
-          "name": "CLIP",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "CLIP",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            10
-          ]
-        }
-      ],
-      "widgets_values": [
-        "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "minimax",
-        "default"
-      ],
-      "widgets_values_named": {
-        "clip_name": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "type": "minimax",
-        "device": "default"
-      }
-    },
-    {
-      "id": 11,
-      "type": "VAELoader",
-      "pos": [
-        520,
-        1180
-      ],
-      "size": [
-        270,
-        58
-      ],
-      "flags": {},
-      "order": 6,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "VAELoader"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae名称",
-          "locked": null,
-          "name": "vae_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "vae_name"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "VAE",
-          "locked": null,
-          "name": "VAE",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "VAE",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            12,
-            26
-          ]
-        }
-      ],
-      "widgets_values": [
-        "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
-      ],
-      "widgets_values_named": {
-        "vae_name": "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
-      }
-    },
-    {
-      "id": 12,
-      "type": "MiniMaxH3ReferenceToVideo",
-      "pos": [
-        875,
-        1010
-      ],
-      "size": [
-        400,
-        424
-      ],
-      "flags": {},
-      "order": 11,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "MiniMaxH3ReferenceToVideo"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "clip",
-          "locked": null,
-          "name": "clip",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "CLIP",
-          "pos": null,
-          "link": 10
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "提示词",
-          "locked": null,
-          "name": "prompt",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "STRING",
-          "widget": {
-            "name": "prompt"
-          },
-          "link": 11
-        },
         {
           "color_off": null,
           "color_on": null,
@@ -1135,224 +694,9 @@
             "name": "length"
           },
           "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "参考图像尺寸",
-          "locked": null,
-          "name": "ref_image_size",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "ref_image_size"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "vae",
-          "locked": null,
-          "name": "vae",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "VAE",
-          "pos": null,
-          "link": 12
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "audio_vae",
-          "locked": null,
-          "name": "audio_vae",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "VAE",
-          "pos": null,
-          "link": 13
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": null,
-          "locked": null,
-          "name": "ref_images",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMFY_AUTOGROW_V3",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_image_0",
-          "locked": null,
-          "name": "ref_images.ref_image_0",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "IMAGE",
-          "pos": null,
-          "link": 14
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_image_1",
-          "locked": null,
-          "name": "ref_images.ref_image_1",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "IMAGE",
-          "pos": null,
-          "link": 15
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_image_2",
-          "locked": null,
-          "name": "ref_images.ref_image_2",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "IMAGE",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": null,
-          "locked": null,
-          "name": "ref_videos",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMFY_AUTOGROW_V3",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_video_0",
-          "locked": null,
-          "name": "ref_videos.ref_video_0",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "IMAGE",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": null,
-          "locked": null,
-          "name": "ref_video_audios",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMFY_AUTOGROW_V3",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_video_audio_0",
-          "locked": null,
-          "name": "ref_video_audios.ref_video_audio_0",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "AUDIO",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": null,
-          "locked": null,
-          "name": "ref_audios",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMFY_AUTOGROW_V3",
-          "pos": null,
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "ref_audio_0",
-          "locked": null,
-          "name": "ref_audios.ref_audio_0",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "AUDIO",
-          "pos": null,
-          "link": null
         }
       ],
       "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "正向",
-          "locked": null,
-          "name": "positive",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "CONDITIONING",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            18
-          ]
-        },
         {
           "color_off": null,
           "color_on": null,
@@ -1367,41 +711,450 @@
           "type": "LATENT",
           "pos": null,
           "slot_index": null,
-          "links": null
+          "links": [
+            2
+          ]
         }
       ],
       "widgets_values": [
-        "",
         480,
         864,
-        73,
-        "match"
+        73
       ],
       "widgets_values_named": {
-        "prompt": "",
         "width": 480,
         "height": 864,
-        "length": 73,
-        "ref_image_size": "match"
+        "length": 73
       }
     },
     {
-      "id": 13,
-      "type": "UNETLoader",
+      "id": 6,
+      "type": "MieTelaAddLoRA",
       "pos": [
         520,
-        1450
+        280
       ],
       "size": [
-        270,
-        82
+        310,
+        115
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "MieTelaAddLoRA"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "lora",
+          "locked": null,
+          "name": "lora",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "lora"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "strength",
+          "locked": null,
+          "name": "strength",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "apply_mode",
+          "locked": null,
+          "name": "apply_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "apply_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "stack",
+          "locked": null,
+          "name": "stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "stack",
+          "locked": null,
+          "name": "stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MiniMax-H3\\pika_h3_flex_ref2va_v1_bf16.safetensors",
+        1,
+        "branch"
+      ],
+      "widgets_values_named": {
+        "lora": "MiniMax-H3\\pika_h3_flex_ref2va_v1_bf16.safetensors",
+        "strength": 1,
+        "apply_mode": "branch"
+      }
+    },
+    {
+      "id": 7,
+      "type": "MieTelaAddLoRA",
+      "pos": [
+        520,
+        1000
+      ],
+      "size": [
+        310,
+        115
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "MieTelaAddLoRA"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "lora",
+          "locked": null,
+          "name": "lora",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "lora"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "strength",
+          "locked": null,
+          "name": "strength",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "apply_mode",
+          "locked": null,
+          "name": "apply_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "apply_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "stack",
+          "locked": null,
+          "name": "stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "stack",
+          "locked": null,
+          "name": "stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MiniMax-H3\\TaoMate-H3-3step-ComfyUI.safetensors",
+        0.75,
+        "branch"
+      ],
+      "widgets_values_named": {
+        "lora": "MiniMax-H3\\TaoMate-H3-3step-ComfyUI.safetensors",
+        "strength": 0.75,
+        "apply_mode": "branch"
+      }
+    },
+    {
+      "id": 8,
+      "type": "LatentUpscaleModelLoader",
+      "pos": [
+        520,
+        675
+      ],
+      "size": [
+        400,
+        62
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "LatentUpscaleModelLoader"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "模型",
+          "locked": null,
+          "name": "model_name",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "model_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "LATENT_UPSCALE_MODEL",
+          "locked": null,
+          "name": "LATENT_UPSCALE_MODEL",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT_UPSCALE_MODEL",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            6
+          ]
+        }
+      ],
+      "widgets_values": [
+        "minimax_h3_latent_upscaler_3d_conv_v1\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      ],
+      "widgets_values_named": {
+        "model_name": "minimax_h3_latent_upscaler_3d_conv_v1\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      }
+    },
+    {
+      "id": 9,
+      "type": "MiniMaxH3LatentUpscaleWithModel",
+      "pos": [
+        990,
+        675
+      ],
+      "size": [
+        320,
+        110
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "MiniMaxH3LatentUpscaleWithModel"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "模型",
+          "locked": null,
+          "name": "model",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT_UPSCALE_MODEL",
+          "pos": null,
+          "link": 6
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "样本",
+          "locked": null,
+          "name": "samples",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT",
+          "pos": null,
+          "link": 7
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "宽度",
+          "locked": null,
+          "name": "width",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "高度",
+          "locked": null,
+          "name": "height",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Latent",
+          "locked": null,
+          "name": "LATENT",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        704,
+        1280
+      ],
+      "widgets_values_named": {
+        "width": 704,
+        "height": 1280
+      }
+    },
+    {
+      "id": 11,
+      "type": "VAELoader",
+      "pos": [
+        1420,
+        120
+      ],
+      "size": [
+        350,
+        58
       ],
       "flags": {},
       "order": 7,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "VAELoader"
       },
       "inputs": [
         {
@@ -1409,32 +1162,15 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "UNet名称",
+          "localized_name": "vae名称",
           "locked": null,
-          "name": "unet_name",
+          "name": "vae_name",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "COMBO",
           "widget": {
-            "name": "unet_name"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "数据类型",
-          "locked": null,
-          "name": "weight_dtype",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "weight_dtype"
+            "name": "vae_name"
           },
           "link": null
         }
@@ -1445,46 +1181,45 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "模型",
+          "localized_name": "VAE",
           "locked": null,
-          "name": "MODEL",
+          "name": "VAE",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "MODEL",
+          "type": "VAE",
           "pos": null,
           "slot_index": null,
           "links": [
-            16
+            12,
+            20
           ]
         }
       ],
       "widgets_values": [
-        "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "default"
+        "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
       ],
       "widgets_values_named": {
-        "unet_name": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "weight_dtype": "default"
+        "vae_name": "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
       }
     },
     {
-      "id": 14,
-      "type": "LoraLoaderModelOnly",
+      "id": 19,
+      "type": "MieTelaFL2VASampler",
       "pos": [
-        875,
-        1510
+        880,
+        1000
       ],
       "size": [
-        385,
-        82
+        480,
+        484
       ],
       "flags": {},
-      "order": 12,
+      "order": 11,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
-        "Node name for S&R": "LoraLoaderModelOnly"
+        "Node name for S&R": "MieTelaFL2VASampler"
       },
       "inputs": [
         {
@@ -1492,30 +1227,30 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "模型",
+          "localized_name": "H3 Latent",
           "locked": null,
-          "name": "model",
+          "name": "samples",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "MODEL",
+          "type": "LATENT",
           "pos": null,
-          "link": 16
+          "link": 8
         },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "LoRA名称",
+          "localized_name": "start_from",
           "locked": null,
-          "name": "lora_name",
+          "name": "start_from",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "COMBO",
           "widget": {
-            "name": "lora_name"
+            "name": "start_from"
           },
           "link": null
         },
@@ -1524,168 +1259,32 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "模型强度",
+          "localized_name": "video_shift",
           "locked": null,
-          "name": "strength_model",
+          "name": "video_shift",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "FLOAT",
           "widget": {
-            "name": "strength_model"
+            "name": "video_shift"
           },
           "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "模型",
-          "locked": null,
-          "name": "MODEL",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "MODEL",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            17,
-            19
-          ]
-        }
-      ],
-      "widgets_values": [
-        "MiniMax-H3\\TaoMate-H3-3step-ComfyUI.safetensors",
-        0.75
-      ],
-      "widgets_values_named": {
-        "lora_name": "MiniMax-H3\\TaoMate-H3-3step-ComfyUI.safetensors",
-        "strength_model": 0.75
-      }
-    },
-    {
-      "id": 15,
-      "type": "BasicGuider",
-      "pos": [
-        1345,
-        1050
-      ],
-      "size": [
-        140,
-        46
-      ],
-      "flags": {},
-      "order": 15,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "BasicGuider"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "模型",
-          "locked": null,
-          "name": "model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "MODEL",
-          "pos": null,
-          "link": 17
         },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "条件",
+          "localized_name": "checkpoint",
           "locked": null,
-          "name": "conditioning",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "CONDITIONING",
-          "pos": null,
-          "link": 18
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "引导器",
-          "locked": null,
-          "name": "GUIDER",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "GUIDER",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            21
-          ]
-        }
-      ]
-    },
-    {
-      "id": 16,
-      "type": "BasicScheduler",
-      "pos": [
-        1345,
-        1170
-      ],
-      "size": [
-        270,
-        106
-      ],
-      "flags": {},
-      "order": 16,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "BasicScheduler"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "模型",
-          "locked": null,
-          "name": "model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "MODEL",
-          "pos": null,
-          "link": 19
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "调度器",
-          "locked": null,
-          "name": "scheduler",
+          "name": "checkpoint",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "COMBO",
           "widget": {
-            "name": "scheduler"
+            "name": "checkpoint"
           },
           "link": null
         },
@@ -1694,7 +1293,41 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "步数",
+          "localized_name": "prompt",
+          "locked": null,
+          "name": "prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "sampler",
+          "locked": null,
+          "name": "sampler",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "sampler"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "steps",
           "locked": null,
           "name": "steps",
           "nameLocked": null,
@@ -1711,7 +1344,7 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "降噪",
+          "localized_name": "denoise",
           "locked": null,
           "name": "denoise",
           "nameLocked": null,
@@ -1722,138 +1355,100 @@
             "name": "denoise"
           },
           "link": null
-        }
-      ],
-      "outputs": [
+        },
         {
           "color_off": null,
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "Sigmas",
+          "localized_name": "seed",
           "locked": null,
-          "name": "SIGMAS",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "SIGMAS",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            23
-          ]
-        }
-      ],
-      "widgets_values": [
-        "simple",
-        3,
-        0.2
-      ],
-      "widgets_values_named": {
-        "scheduler": "simple",
-        "steps": 3,
-        "denoise": 0.2
-      }
-    },
-    {
-      "id": 17,
-      "type": "KSamplerSelect",
-      "pos": [
-        1345,
-        1350
-      ],
-      "size": [
-        270,
-        58
-      ],
-      "flags": {},
-      "order": 8,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "KSamplerSelect"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "采样器名称",
-          "locked": null,
-          "name": "sampler_name",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "sampler_name"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "采样器",
-          "locked": null,
-          "name": "SAMPLER",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "SAMPLER",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            22
-          ]
-        }
-      ],
-      "widgets_values": [
-        "euler"
-      ],
-      "widgets_values_named": {
-        "sampler_name": "euler"
-      }
-    },
-    {
-      "id": 18,
-      "type": "RandomNoise",
-      "pos": [
-        1345,
-        1490
-      ],
-      "size": [
-        270,
-        82
-      ],
-      "flags": {},
-      "order": 9,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "RandomNoise"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "噪波随机种",
-          "locked": null,
-          "name": "noise_seed",
+          "name": "seed",
           "nameLocked": null,
           "removable": null,
           "shape": null,
           "type": "INT",
           "widget": {
-            "name": "noise_seed"
+            "name": "seed"
           },
           "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "vram_budget",
+          "locked": null,
+          "name": "vram_budget",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "vram_budget"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "lora_stack",
+          "locked": null,
+          "name": "lora_stack",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "pos": null,
+          "link": 9
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "First Frame",
+          "locked": null,
+          "name": "first_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Last Frame",
+          "locked": null,
+          "name": "last_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Keep Audio",
+          "locked": null,
+          "name": "source_audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "AUDIO",
+          "pos": null,
+          "link": 10
         }
       ],
       "outputs": [
@@ -1862,174 +1457,77 @@
           "color_on": null,
           "dir": null,
           "label": null,
-          "localized_name": "噪波",
+          "localized_name": "video_latent",
           "locked": null,
-          "name": "NOISE",
+          "name": "video_latent",
           "nameLocked": null,
           "removable": null,
           "shape": null,
-          "type": "NOISE",
+          "type": "LATENT",
           "pos": null,
           "slot_index": null,
           "links": [
-            20
+            11
+          ]
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "audio",
+          "locked": null,
+          "name": "audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "AUDIO",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            14
           ]
         }
       ],
+      "title": "Tela H3 Sampler 🐑",
       "widgets_values": [
+        "input latent",
+        12,
+        "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync.",
+        "euler",
+        3,
+        0.2,
         77,
-        "randomize"
+        "randomize",
+        "12gb"
       ],
       "widgets_values_named": {
-        "noise_seed": 77,
-        "control_after_generate": "randomize"
+        "start_from": "input latent",
+        "video_shift": 12,
+        "checkpoint": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "prompt": "Refine the existing shot of a red-haired woman in an embroidered blue dress. Preserve the framing, expression, motion, warm studio lighting and lip sync.",
+        "sampler": "euler",
+        "steps": 3,
+        "denoise": 0.2,
+        "seed": 77,
+        "control_after_generate": "randomize",
+        "vram_budget": "12gb"
       }
-    },
-    {
-      "id": 19,
-      "type": "SamplerCustomAdvanced",
-      "pos": [
-        1780,
-        1000
-      ],
-      "size": [
-        179.9,
-        106
-      ],
-      "flags": {},
-      "order": 20,
-      "mode": 0,
-      "showAdvanced": null,
-      "properties": {
-        "Node name for S&R": "SamplerCustomAdvanced"
-      },
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "噪波",
-          "locked": null,
-          "name": "noise",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "NOISE",
-          "pos": null,
-          "link": 20
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "引导器",
-          "locked": null,
-          "name": "guider",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "GUIDER",
-          "pos": null,
-          "link": 21
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "采样器",
-          "locked": null,
-          "name": "sampler",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "SAMPLER",
-          "pos": null,
-          "link": 22
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "西格玛",
-          "locked": null,
-          "name": "sigmas",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "SIGMAS",
-          "pos": null,
-          "link": 23
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent图像",
-          "locked": null,
-          "name": "latent_image",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "link": 24
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Latent",
-          "locked": null,
-          "name": "output",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            25
-          ]
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "降噪Latent",
-          "locked": null,
-          "name": "denoised_output",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "LATENT",
-          "pos": null,
-          "slot_index": null,
-          "links": null
-        }
-      ]
     },
     {
       "id": 20,
       "type": "VAEDecode",
       "pos": [
-        2050,
-        1000
+        1420,
+        1020
       ],
       "size": [
-        140,
-        46
+        145,
+        60
       ],
       "flags": {},
-      "order": 21,
+      "order": 13,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
@@ -2049,7 +1547,7 @@
           "shape": null,
           "type": "LATENT",
           "pos": null,
-          "link": 25
+          "link": 11
         },
         {
           "color_off": null,
@@ -2064,7 +1562,7 @@
           "shape": null,
           "type": "VAE",
           "pos": null,
-          "link": 26
+          "link": 12
         }
       ],
       "outputs": [
@@ -2083,7 +1581,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            27
+            13
           ]
         }
       ]
@@ -2092,15 +1590,15 @@
       "id": 21,
       "type": "CreateVideo",
       "pos": [
-        2280,
-        1000
+        1630,
+        1020
       ],
       "size": [
         270,
         174
       ],
       "flags": {},
-      "order": 22,
+      "order": 15,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
@@ -2120,7 +1618,7 @@
           "shape": null,
           "type": "IMAGE",
           "pos": null,
-          "link": 27
+          "link": 13
         },
         {
           "color_off": null,
@@ -2152,7 +1650,7 @@
           "shape": 7,
           "type": "AUDIO",
           "pos": null,
-          "link": 28
+          "link": 14
         },
         {
           "color_off": null,
@@ -2239,7 +1737,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            29
+            15
           ]
         }
       ],
@@ -2262,15 +1760,15 @@
       "id": 22,
       "type": "SaveVideo",
       "pos": [
-        2610,
-        1000
+        1945,
+        1010
       ],
       "size": [
         300,
-        290
+        106
       ],
       "flags": {},
-      "order": 23,
+      "order": 16,
       "mode": 0,
       "showAdvanced": null,
       "properties": {},
@@ -2288,7 +1786,7 @@
           "shape": null,
           "type": "VIDEO",
           "pos": null,
-          "link": 29
+          "link": 15
         },
         {
           "color_off": null,
@@ -2378,13 +1876,13 @@
         }
       ],
       "widgets_values": [
-        "video/tela_two_stage/stage2_taomate",
+        "video/tela_split/stage2_fl2va",
         "mp4",
         "auto",
         "auto"
       ],
       "widgets_values_named": {
-        "filename_prefix": "video/tela_two_stage/stage2_taomate",
+        "filename_prefix": "video/tela_split/stage2_fl2va",
         "format": "mp4",
         "format.codec": "auto",
         "codec": "auto"
@@ -2394,15 +1892,15 @@
       "id": 23,
       "type": "CreateVideo",
       "pos": [
-        990,
-        130
+        1630,
+        270
       ],
       "size": [
         270,
         174
       ],
       "flags": {},
-      "order": 14,
+      "order": 12,
       "mode": 0,
       "showAdvanced": null,
       "properties": {
@@ -2422,7 +1920,7 @@
           "shape": null,
           "type": "IMAGE",
           "pos": null,
-          "link": 30
+          "link": 16
         },
         {
           "color_off": null,
@@ -2454,7 +1952,7 @@
           "shape": 7,
           "type": "AUDIO",
           "pos": null,
-          "link": 31
+          "link": 17
         },
         {
           "color_off": null,
@@ -2541,7 +2039,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            32
+            18
           ]
         }
       ],
@@ -2564,15 +2062,15 @@
       "id": 24,
       "type": "SaveVideo",
       "pos": [
-        1320,
-        130
+        1945,
+        120
       ],
       "size": [
         300,
-        290
+        106
       ],
       "flags": {},
-      "order": 18,
+      "order": 14,
       "mode": 0,
       "showAdvanced": null,
       "properties": {},
@@ -2590,7 +2088,7 @@
           "shape": null,
           "type": "VIDEO",
           "pos": null,
-          "link": 32
+          "link": 18
         },
         {
           "color_off": null,
@@ -2680,78 +2178,93 @@
         }
       ],
       "widgets_values": [
-        "video/tela_two_stage/stage1_pika",
+        "video/tela_split/stage1_ref2va",
         "mp4",
         "auto",
         "auto"
       ],
       "widgets_values_named": {
-        "filename_prefix": "video/tela_two_stage/stage1_pika",
+        "filename_prefix": "video/tela_split/stage1_ref2va",
         "format": "mp4",
         "format.codec": "auto",
         "codec": "auto"
       }
+    },
+    {
+      "id": 25,
+      "type": "VAEDecode",
+      "pos": [
+        1420,
+        270
+      ],
+      "size": [
+        145,
+        60
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Latent",
+          "locked": null,
+          "name": "samples",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "LATENT",
+          "pos": null,
+          "link": 19
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "vae",
+          "locked": null,
+          "name": "vae",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "VAE",
+          "pos": null,
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "图像",
+          "locked": null,
+          "name": "IMAGE",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "IMAGE",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            16
+          ]
+        }
+      ]
     }
   ],
   "links": [
     [
-      1,
-      3,
-      0,
-      4,
-      1,
-      "STRING"
-    ],
-    [
-      2,
-      1,
-      0,
-      4,
-      7,
-      "IMAGE"
-    ],
-    [
-      3,
-      2,
-      0,
-      4,
-      8,
-      "IMAGE"
-    ],
-    [
-      4,
-      5,
-      0,
       6,
-      1,
-      "VAE"
-    ],
-    [
-      5,
-      4,
-      1,
-      6,
-      0,
-      "AUDIO"
-    ],
-    [
-      6,
-      4,
-      0,
-      7,
-      0,
-      "LATENT"
-    ],
-    [
-      7,
-      6,
-      0,
-      7,
-      1,
-      "LATENT"
-    ],
-    [
-      8,
       8,
       0,
       9,
@@ -2759,135 +2272,39 @@
       "LATENT_UPSCALE_MODEL"
     ],
     [
-      9,
       7,
-      0,
-      9,
-      1,
-      "LATENT"
-    ],
-    [
-      10,
-      10,
-      0,
-      12,
-      0,
-      "CLIP"
-    ],
-    [
-      11,
-      3,
-      0,
-      12,
-      1,
-      "STRING"
-    ],
-    [
-      12,
-      11,
-      0,
-      12,
-      6,
-      "VAE"
-    ],
-    [
-      13,
-      5,
-      0,
-      12,
-      7,
-      "VAE"
-    ],
-    [
-      14,
-      1,
-      0,
-      12,
-      9,
-      "IMAGE"
-    ],
-    [
-      15,
-      2,
-      0,
-      12,
-      10,
-      "IMAGE"
-    ],
-    [
-      16,
-      13,
-      0,
-      14,
-      0,
-      "MODEL"
-    ],
-    [
-      17,
-      14,
-      0,
-      15,
-      0,
-      "MODEL"
-    ],
-    [
-      18,
-      12,
-      0,
-      15,
-      1,
-      "CONDITIONING"
-    ],
-    [
-      19,
-      14,
-      0,
-      16,
-      0,
-      "MODEL"
-    ],
-    [
-      20,
-      18,
-      0,
-      19,
-      0,
-      "NOISE"
-    ],
-    [
-      21,
-      15,
-      0,
-      19,
-      1,
-      "GUIDER"
-    ],
-    [
-      22,
-      17,
-      0,
-      19,
-      2,
-      "SAMPLER"
-    ],
-    [
-      23,
-      16,
-      0,
-      19,
-      3,
-      "SIGMAS"
-    ],
-    [
-      24,
-      9,
-      0,
-      19,
       4,
+      0,
+      9,
+      1,
       "LATENT"
     ],
     [
-      25,
+      8,
+      9,
+      0,
+      19,
+      0,
+      "LATENT"
+    ],
+    [
+      9,
+      7,
+      0,
+      19,
+      10,
+      "MIE_TELA_LORA_STACK"
+    ],
+    [
+      10,
+      4,
+      1,
+      19,
+      13,
+      "AUDIO"
+    ],
+    [
+      11,
       19,
       0,
       20,
@@ -2895,7 +2312,7 @@
       "LATENT"
     ],
     [
-      26,
+      12,
       11,
       0,
       20,
@@ -2903,7 +2320,7 @@
       "VAE"
     ],
     [
-      27,
+      13,
       20,
       0,
       21,
@@ -2911,15 +2328,87 @@
       "IMAGE"
     ],
     [
-      28,
-      4,
+      14,
+      19,
       1,
       21,
       2,
       "AUDIO"
     ],
     [
-      29,
+      16,
+      25,
+      0,
+      23,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      4,
+      1,
+      23,
+      2,
+      "AUDIO"
+    ],
+    [
+      19,
+      4,
+      0,
+      25,
+      0,
+      "LATENT"
+    ],
+    [
+      20,
+      11,
+      0,
+      25,
+      1,
+      "VAE"
+    ],
+    [
+      2,
+      5,
+      0,
+      4,
+      0,
+      "LATENT"
+    ],
+    [
+      1,
+      3,
+      0,
+      4,
+      4,
+      "STRING"
+    ],
+    [
+      3,
+      6,
+      0,
+      4,
+      11,
+      "MIE_TELA_LORA_STACK"
+    ],
+    [
+      4,
+      1,
+      0,
+      4,
+      13,
+      "IMAGE"
+    ],
+    [
+      5,
+      2,
+      0,
+      4,
+      14,
+      "IMAGE"
+    ],
+    [
+      15,
       21,
       0,
       22,
@@ -2927,23 +2416,7 @@
       "VIDEO"
     ],
     [
-      30,
-      4,
-      2,
-      23,
-      0,
-      "IMAGE"
-    ],
-    [
-      31,
-      4,
-      1,
-      23,
-      2,
-      "AUDIO"
-    ],
-    [
-      32,
+      18,
       23,
       0,
       24,
@@ -2955,7 +2428,7 @@
   "groups": [
     {
       "id": 1,
-      "title": "参考素材与共用提示词",
+      "title": "参考图与一采提示词",
       "bounding": [
         40,
         65,
@@ -2967,36 +2440,36 @@
     },
     {
       "id": 2,
-      "title": "一采 · Tela Ref2VA / Pika 6 步",
+      "title": "1 一采 · 空 LATENT / Ref2VA / Pika 6 步",
       "bounding": [
         495,
         65,
-        1150,
-        410
+        1790,
+        530
       ],
       "color": "#547657",
       "flags": {}
     },
     {
       "id": 3,
-      "title": "音视频 latent 组装与原生 H3 放大",
+      "title": "二采准备 · H3 LATENT 放大",
       "bounding": [
         495,
-        570,
-        1250,
-        345
+        620,
+        870,
+        240
       ],
       "color": "#716479",
       "flags": {}
     },
     {
       "id": 4,
-      "title": "二采 · FL2VA / TaoMate 3 步 / 降噪 0.2",
+      "title": "2 二采 · 已有 LATENT / FL2VA / TaoMate 3 步",
       "bounding": [
         495,
-        950,
-        2450,
-        715
+        940,
+        1790,
+        560
       ],
       "color": "#856c44",
       "flags": {}

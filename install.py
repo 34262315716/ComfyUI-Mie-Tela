@@ -39,6 +39,14 @@ def matches_checksum(path, expected):
     return digest.hexdigest() == expected
 
 
+def inspect_windows_zip(plugin_root, release):
+    for directory in (plugin_root, plugin_root / ".runtime"):
+        archive = directory / release["name"]
+        if archive.is_file():
+            return archive, matches_checksum(archive, release["sha256"])
+    return None, False
+
+
 def download_archive(url, path):
     print(f"[Mie-Tela] Downloading {url}", flush=True)
     with urlopen(url, timeout=60) as response, path.open("wb") as target:

@@ -71,6 +71,19 @@ class RuntimeInstallTest(unittest.TestCase):
                 install.install_runtime(plugin / ".runtime", release, offline_archive=offline)
             request.assert_not_called()
 
+    def test_inspection_distinguishes_missing_invalid_and_verified_zip(self):
+        data = self.bundle()
+        release = self.release(data)
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen") as request:
+            plugin = pathlib.Path(folder)
+            self.assertEqual(install.inspect_windows_zip(plugin, release), (None, False))
+            backup = plugin / release["name"]
+            backup.write_bytes(b"partial")
+            self.assertEqual(install.inspect_windows_zip(plugin, release), (backup, False))
+            backup.write_bytes(data)
+            self.assertEqual(install.inspect_windows_zip(plugin, release), (backup, True))
+            request.assert_not_called()
+
     def test_checksum_failure_leaves_no_runtime(self):
         data = self.bundle()
         with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(b"corrupt")):

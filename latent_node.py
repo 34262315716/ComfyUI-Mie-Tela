@@ -12,8 +12,12 @@ import torch
 from comfy import model_management
 from comfy_api.latest import io
 
-from .backend import find_executable, run_output_process
-from .nodes import AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, checkpoint_names, find_weight, save_reference
+from .backend import LoRA, find_executable, run_output_process, validate_reference_inputs
+from .latent_worker import PIKA_KNOTS
+from .nodes import (
+    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, checkpoint_names,
+    find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, save_reference,
+)
 
 
 PIKA_REF2VA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
@@ -25,8 +29,9 @@ class TelaPikaLatent(io.ComfyNode):
         checkpoints = [n for n in checkpoint_names() if "ref2va" in n.lower() or "singularity" in n.lower()]
         return io.Schema(
             node_id="MieTelaPikaLatent",
-            display_name="Tela Pika Latent (Ref2VA)",
+            display_name="Tela Pika Latent (Ref2VA) 🐑",
             category="Mie/Tela",
+            is_deprecated=True,
             description="Render with the six-step Pika Ref2VA schedule and return the native H3 video latent and original audio.",
             inputs=[
                 io.Combo.Input("checkpoint", options=checkpoints or [MISSING_CHECKPOINT]),
@@ -37,31 +42,67 @@ class TelaPikaLatent(io.ComfyNode):
                 io.Int.Input("seed", default=66, min=0, max=0xFFFFFFFFFFFFFFFF,
                              control_after_generate=True),
                 io.Combo.Input("vram_budget", options=["auto", "6gb", "8gb", "12gb", "16gb"]),
-                io.Image.Input("reference_image"),
-                io.Image.Input("reference_image_2", optional=True),
+                io.Image.Input("reference_image", optional=True, display_name="Picture 1"),
+                io.Image.Input("reference_image_2", optional=True, display_name="Picture 2"),
+                TelaLoRAStack.Input("lora_stack", optional=True,
+                                   tooltip="Extra LoRAs appended after the fixed Pika LoRA."),
+                *ref2va_inputs(),
             ],
             outputs=[io.Latent.Output("video_latent"), io.Audio.Output("audio"), io.Image.Output("preview_frames")],
         )
 
     @classmethod
     def execute(cls, checkpoint, prompt, width, height, frames, seed, vram_budget,
-                reference_image, reference_image_2=None):
+                reference_image=None, reference_image_2=None, reference_images=None,
+                reference_video=None, reference_audio=None, lora_stack=None):
         if checkpoint == MISSING_CHECKPOINT or not prompt.strip():
             raise ValueError("Select a Ref2VA checkpoint and enter a prompt.")
         if width % 32 or height % 32 or frames < 5 or (frames - 5) % 17:
             raise ValueError("Use dimensions divisible by 32 and 17 × n + 5 frames.")
+        images = [image for image in (reference_image, reference_image_2, *ordered_reference_pictures(reference_images))
+                  if image is not None]
+        validate_reference_inputs(
+            "Ref2VA", primary_picture=False, extra_picture_count=len(images),
+            guide=reference_video is not None, audio=reference_audio is not None,
+        )
+        loras = (LoRA(find_weight("loras", PIKA_REF2VA), 1.0), *(lora_stack or ()))
+        return io.NodeOutput(*generate_latent(
+            checkpoint, prompt, (width, height, frames), seed, vram_budget, "lcm", PIKA_KNOTS,
+            loras, images, reference_video, reference_audio, preview=True,
+        ))
 
-        executable = find_executable()
-        library = executable.with_name("h3.dll" if os.name == "nt" else "libh3.so")
-        tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
-        if not library.is_file() or not (tokenizer / "vocab.json").is_file():
-            raise FileNotFoundError("Tela Pika Latent requires h3.dll (libh3.so on Linux) and the bundled tokenizer.")
 
-        work = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=folder_paths.get_temp_directory()))
+def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
+                    images, reference_video, reference_audio, first=None, last=None, *, preview=False,
+                    video_shift=12.0, audio_mode="generate"):
+    executable = find_executable()
+    library = executable.with_name("h3.dll" if os.name == "nt" else "libh3.so")
+    tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
+    if not library.is_file() or not (tokenizer / "vocab.json").is_file():
+        raise FileNotFoundError("Tela latent generation requires h3.dll (libh3.so on Linux) and the bundled tokenizer.")
+
+    width, height, frames = geometry
+    with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=folder_paths.get_temp_directory()) as directory:
+        work = Path(directory)
         references = [
             save_reference(image, work / f"reference-{index}.png")
-            for index, image in enumerate((reference_image, reference_image_2), start=1) if image is not None
+            for index, image in enumerate(images, start=1)
         ]
+        media = {}
+        if reference_video is not None:
+            components = reference_video.get_components()
+            guide = work / "guide.npy"
+            rgb = (components.images[..., :3].detach().cpu().clamp(0, 1) * 255).byte()
+            np.save(guide, rgb.numpy(), allow_pickle=False)
+            media.update(guide=str(guide), guide_fps=float(components.frame_rate))
+            if reference_audio is None:
+                reference_audio = components.audio
+        if reference_audio is not None:
+            sound = work / "audio.npy"
+            np.save(sound, reference_audio_samples(reference_audio).numpy(), allow_pickle=False)
+            media.update(sound=str(sound), sound_rate=reference_audio["sample_rate"])
+        if audio_mode == "forced" and reference_audio is None:
+            raise ValueError("Forced audio needs a reference audio clip or a guide video with an audio track.")
         config = work / "render.json"
         config.write_text(json.dumps({
             "library": str(library),
@@ -70,12 +111,18 @@ class TelaPikaLatent(io.ComfyNode):
             "text_encoder": str(find_weight("text_encoders", ENCODER)),
             "video_vae": str(find_weight("vae", VIDEO_VAE)),
             "audio_vae": str(find_weight("vae", AUDIO_VAE)),
-            "lora": str(find_weight("loras", PIKA_REF2VA)),
+            "sampler": sampler, "knots": knots, "loras": [lora.argument() for lora in loras],
+            "shift": f"{video_shift:g}/3", "audio_mode": audio_mode,
+            "first_frame": str(save_reference(first, work / "first.png")) if first is not None else None,
+            "last_frame": str(save_reference(last, work / "last.png")) if last is not None else None,
             "references": [str(path) for path in references],
             "prompt": prompt, "width": width, "height": height, "frames": frames,
-            "seed": seed, "vram_budget": vram_budget,
+            "seed": seed, "vram_budget": vram_budget, "preview": preview,
+            **media,
         }), encoding="utf-8")
-        output = work / "tela.npz"
+        # Keep the process log in ComfyUI's temp folder for failed renders.
+        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=folder_paths.get_temp_directory()))
+        output = output_dir / "tela.npz"
         worker = Path(__file__).resolve().with_name("latent_worker.py")
         model_management.throw_exception_if_processing_interrupted()
         model_management.unload_all_models()
@@ -84,12 +131,14 @@ class TelaPikaLatent(io.ComfyNode):
             [sys.executable, str(worker), str(config), str(output)],
             output, model_management.throw_exception_if_processing_interrupted, "a native H3 latent",
         )
-        with np.load(output, allow_pickle=False) as data:
-            latent = {"samples": torch.from_numpy(data["latent"]).unsqueeze(0)}
-            audio = {
-                "waveform": torch.from_numpy(data["audio"]).transpose(0, 1).unsqueeze(0).contiguous(),
-                "sample_rate": int(data["audio_rate"]),
-            }
-            preview = torch.from_numpy(data["frames"]).float().div_(255)
-        output.unlink()
-        return io.NodeOutput(latent, audio, preview)
+        try:
+            with np.load(output, allow_pickle=False) as data:
+                latent = {"samples": torch.from_numpy(data["latent"]).unsqueeze(0)}
+                audio = {
+                    "waveform": torch.from_numpy(data["audio"]).transpose(0, 1).unsqueeze(0).contiguous(),
+                    "sample_rate": int(data["audio_rate"]),
+                }
+                preview_frames = torch.from_numpy(data["frames"]).float().div_(255) if preview else None
+            return latent, audio, preview_frames
+        finally:
+            output.unlink(missing_ok=True)

@@ -18,11 +18,30 @@ class TelaLatentTest(unittest.TestCase):
         job = dict(checkpoint="E:/ref.safetensors", text_encoder="E:/encoder.safetensors",
                    video_vae="F:/video.safetensors", audio_vae="F:/audio.safetensors",
                    lora="F:/pika.safetensors", tokenizer="F:/assets/tokenizer", vram_budget="12gb")
+        job["extra_loras"] = [{"path": "F:/identity.safetensors", "strength": 0.4, "mode": "branch"}]
         options = latent_worker.pika_options(job)
         self.assertIn("sampler=lcm", options)
         self.assertIn("steps=6", options)
         self.assertIn("knots=1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0", options)
-        self.assertIn("lora=F:/pika.safetensors:1.0:branch", options)
+        self.assertEqual(options[-2:], ["lora=F:/pika.safetensors:1.0:branch",
+                                       "lora=F:/identity.safetensors:0.4:branch"])
+
+    def test_generation_accepts_zero_or_ordered_weighted_loras(self):
+        job = dict(checkpoint="E:/h3.safetensors", text_encoder="E:/encoder.safetensors",
+                   video_vae="F:/video.safetensors", audio_vae="F:/audio.safetensors",
+                   tokenizer="F:/assets/tokenizer", vram_budget="12gb", sampler="euler", knots="1,0")
+        self.assertEqual(latent_worker.generation_options(dict(job, loras=[]))[-1], "lora=none")
+        specs = ["F:/identity.safetensors:0.4:branch", "F:/style.safetensors:0.7:fold"]
+        options = latent_worker.generation_options(dict(job, loras=specs))
+        self.assertEqual(options[-3:], ["lora=none", *(f"lora={spec}" for spec in specs)])
+
+    def test_generation_preserves_forced_audio_and_video_shift(self):
+        job = dict(checkpoint="E:/h3.safetensors", text_encoder="E:/encoder.safetensors",
+                   video_vae="F:/video.safetensors", audio_vae="F:/audio.safetensors",
+                   tokenizer="F:/assets/tokenizer", vram_budget="12gb", sampler="euler", knots="1,0",
+                   loras=[], shift="6/3", audio_mode="forced")
+        self.assertIn("shift=6/3", latent_worker.generation_options(job))
+        self.assertIn("audio=forced", latent_worker.generation_options(job))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,79 @@
+"""Run a separate Tela refinement pass from an upscaled H3 latent."""
+from pathlib import Path
+import tempfile
+
+import folder_paths
+from comfy import model_management
+from comfy_api.latest import io
+from safetensors.torch import load_file, save_file
+
+from .backend import LoRA, find_executable, run_output_process
+from .nodes import MISSING_CHECKPOINT, checkpoint_names, lora_names
+from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
+
+
+class TelaRefineLatent(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MieTelaRefineLatent",
+            display_name="Tela Refine Latent 🐑",
+            category="Mie/Tela",
+            is_deprecated=True,
+            description="Run Tela Euler refinement from an upscaled H3 latent with MiniMax H3 positive conditioning. An attached audio latent is held fixed.",
+            inputs=[
+                io.Latent.Input("samples", display_name="Starting Latent"),
+                io.Conditioning.Input("positive"),
+                io.Combo.Input("checkpoint", options=checkpoint_names()),
+                io.Combo.Input("lora", options=lora_names()),
+                io.Float.Input("lora_strength", default=0.75, min=-4.0, max=4.0, step=0.01),
+                io.Int.Input("steps", default=3, min=1, max=100),
+                io.Float.Input("denoise", default=0.2, min=0.0, max=1.0, step=0.01),
+                io.Int.Input("seed", default=66, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                io.Combo.Input("vram_budget", options=["auto", "6gb", "8gb", "12gb", "16gb"]),
+            ],
+            outputs=[io.Latent.Output("video_latent")],
+        )
+
+    @classmethod
+    def execute(cls, samples, positive, checkpoint, lora, lora_strength, steps, denoise, seed, vram_budget):
+        video, audio = split_latents(samples)
+        if denoise == 0:
+            return io.NodeOutput({"samples": video})
+        if checkpoint == MISSING_CHECKPOINT:
+            raise ValueError("Select a MiniMax H3 checkpoint for Tela refinement.")
+        loras = ()
+        if lora != "none" and lora_strength:
+            loras = (LoRA(Path(folder_paths.get_full_path_or_raise("loras", lora)), lora_strength),)
+        sigmas = simple_refine_sigmas(steps, denoise)
+        return io.NodeOutput(refine_latent(video, audio, positive, checkpoint, loras, "euler", sigmas, seed, vram_budget))
+
+
+def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift=VIDEO_SHIFT):
+    executable = find_executable()
+    checkpoint_path = folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)
+    work = Path(tempfile.mkdtemp(prefix="mie-tela-refine-", dir=folder_paths.get_temp_directory()))
+    request_path = work / "request.safetensors"
+    output = work / "refined.safetensors"
+    command = [
+        str(executable), "render", "--request", str(request_path), "-o", str(output),
+        "--checkpoint", str(checkpoint_path), "--audio", "none", "--preview", "off",
+        "--vram-budget", vram_budget, "--lora", "none",
+    ]
+    for lora in loras:
+        command.extend(("--lora", lora.argument()))
+
+    try:
+        save_file(build_request(video, audio, positive, sigmas, seed, sampler, video_shift), request_path)
+        model_management.throw_exception_if_processing_interrupted()
+        model_management.unload_all_models()
+        model_management.soft_empty_cache()
+        run_output_process(command, output, model_management.throw_exception_if_processing_interrupted,
+                           "a refined H3 latent")
+        refined = load_file(output)["video"].unsqueeze(0)
+        if refined.shape != video.shape:
+            raise RuntimeError(f"Tela returned latent shape {tuple(refined.shape)}, expected {tuple(video.shape)}.")
+        return {"samples": refined}
+    finally:
+        request_path.unlink(missing_ok=True)
+        output.unlink(missing_ok=True)
