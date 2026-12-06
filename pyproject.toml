@@ -1,12 +1,13 @@
 [project]
 name = "comfyui-mie-tela"
-version = "0.4.9"
-description = "Run MiniMax H3 FL2VA, Ref2VA, and two-stage video generation with the Sfumato Tela runtime in ComfyUI."
+version = "0.5.0"
+description = "Run MiniMax H3 FL2VA and Ref2VA in ComfyUI with Tela, use acceleration LoRAs, and refine upscaled video latents in a second pass."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 classifiers = [
     "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Environment :: GPU :: NVIDIA CUDA",
 ]
 
@@ -16,3 +17,4 @@ Repository = "https://github.com/MieMieeeee/ComfyUI-Mie-Tela"
 [tool.comfy]
 PublisherId = "mie"
 DisplayName = "ComfyUI-Mie-Tela"
+Icon = "https://raw.githubusercontent.com/MieMieeeee/ComfyUI-Mie-Tela/main/assets/icon.png"

@@ -5,6 +5,7 @@ import pathlib
 import runpy
 import shutil
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -16,6 +17,44 @@ import install
 
 
 class RuntimeInstallTest(unittest.TestCase):
+    def linux_bundle(self, extra=None):
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            for name in install.REQUIRED_LINUX_FILES:
+                entry = tarfile.TarInfo(name)
+                entry.mode = 0o755 if name == "bin/tela" else 0o644
+                entry.size = 7
+                archive.addfile(entry, io.BytesIO(b"fixture"))
+            if extra:
+                archive.addfile(extra)
+        return data.getvalue()
+
+    def test_linux_startup_extracts_official_layout_offline(self):
+        data = self.linux_bundle()
+        with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
+            plugin = pathlib.Path(folder)
+            linux = {**self.release(data), "name": "tela-linux-x86_64.tar.gz", "directory": "tela-v0.4.8-linux-x86_64"}
+            script = self.startup_script(plugin, {**self.release(b"windows"), "linux": linux})
+            (plugin / linux["name"]).write_bytes(data)
+            with patch.object(sys, "platform", "linux"), patch("platform.machine", return_value="x86_64"):
+                runpy.run_path(str(script))
+            root = plugin / ".runtime" / linux["directory"]
+            self.assertTrue((root / "bin/tela").is_file())
+            self.assertTrue((root / "lib/libh3.so").is_file())
+            if sys.platform != "win32":
+                self.assertTrue((root / "bin/tela").stat().st_mode & 0o111)
+            request.assert_not_called()
+
+    def test_linux_tar_rejects_paths_outside_runtime(self):
+        entry = tarfile.TarInfo("../outside")
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root / "tela-linux-x86_64.tar.gz"
+            archive.write_bytes(self.linux_bundle(entry))
+            with self.assertRaisesRegex(RuntimeError, "Invalid Tela archive entry"):
+                install.extract_archive(archive, root / "runtime")
+            self.assertFalse((root / "outside").exists())
+
     def bundle(self, extra=None):
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:

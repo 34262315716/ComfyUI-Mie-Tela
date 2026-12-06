@@ -9,6 +9,9 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
+
+from .install import load_runtime_release, runtime_directory
 
 
 logger = logging.getLogger(__name__)
@@ -93,9 +96,9 @@ def find_executable() -> Path:
 
     name = "tela.exe" if os.name == "nt" else "tela"
     root = Path(__file__).resolve().parent
-    if os.name == "nt":
-        release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
-        managed = root / ".runtime" / f"tela-{release['version']}" / "bin" / name
+    release = load_runtime_release(root)
+    if release is not None:
+        managed = runtime_directory(root / ".runtime", release) / "bin" / name
         if managed.is_file():
             return managed
 
@@ -107,9 +110,24 @@ def find_executable() -> Path:
     if on_path:
         return Path(on_path).resolve()
     raise FileNotFoundError(
-        "Tela was not found. On Windows x64, put the matching official Tela ZIP next to install.py "
+        "Tela was not found. Put the official Tela archive for your platform next to install.py "
         "and restart ComfyUI, or set TELA_EXECUTABLE to an installed runtime."
     )
+
+
+def find_h3_library(executable: Path) -> Path:
+    if sys.platform == "win32":
+        candidates = (executable.with_name("h3.dll"),)
+    else:
+        candidates = (
+            executable.parent.parent / "lib" / "libh3.so",
+            executable.with_name("libh3.so"),
+        )
+    for path in candidates:
+        if path.is_file():
+            return path
+    locations = ", ".join(map(str, candidates))
+    raise FileNotFoundError(f"Tela's H3 library was not found. Checked: {locations}")
 
 
 def probe_tela_runtime(executable: Path):

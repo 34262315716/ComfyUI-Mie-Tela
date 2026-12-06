@@ -1,7 +1,6 @@
 """A Pika Ref2VA render that can feed the native H3 latent upscaler."""
 
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -13,7 +12,7 @@ from comfy import model_management
 from comfy_api.latest import io
 
 from .backend import (
-    H3_FPS, LoRA, ensure_temp_root, find_executable, make_comfy_progress_callback,
+    H3_FPS, LoRA, ensure_temp_root, find_executable, find_h3_library, make_comfy_progress_callback,
     prepare_vram_for_subprocess, reference_frame_indices, run_output_process,
     validate_guide_frames, validate_reference_inputs,
 )
@@ -88,10 +87,10 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
                     vae_tileshare=False, force_single_pass=False):
     executable = find_executable()
-    library = executable.with_name("h3.dll" if os.name == "nt" else "libh3.so")
+    library = find_h3_library(executable)
     tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
-    if not library.is_file() or not (tokenizer / "vocab.json").is_file():
-        raise FileNotFoundError("Tela latent generation requires h3.dll (libh3.so on Linux) and the bundled tokenizer.")
+    if not (tokenizer / "vocab.json").is_file():
+        raise FileNotFoundError("Tela latent generation requires the bundled tokenizer.")
 
     width, height, frames = geometry
     temp_root = ensure_temp_root(folder_paths.get_temp_directory())

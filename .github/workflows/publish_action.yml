@@ -1,23 +1,96 @@
 name: Publish to Comfy Registry
 
 on:
+  push:
+    branches: [main]
+    paths: ["pyproject.toml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  check-version:
+    name: Check project version
+    if: github.repository == 'MieMieeeee/ComfyUI-Mie-Tela' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Detect a version change
+        id: version
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+
+          with open("pyproject.toml", "rb") as project_file:
+              version = tomllib.load(project_file)["project"]["version"]
+
+          before = os.environ["BEFORE_SHA"]
+          if before and before != "0" * 40:
+              previous_project = subprocess.check_output(
+                  ["git", "show", f"{before}:pyproject.toml"], encoding="utf-8"
+              )
+              previous_version = tomllib.loads(previous_project)["project"]["version"]
+              if previous_version == version:
+                  print(f"Project version remains {version}.")
+                  raise SystemExit(0)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"version={version}", file=output)
+          PY
+
   publish-node:
     name: Publish custom node
-    if: github.repository == 'MieMieeeee/ComfyUI-Mie-Tela'
+    needs: check-version
+    if: needs.check-version.outputs.version != ''
     runs-on: ubuntu-latest
+    concurrency:
+      group: comfy-registry-${{ needs.check-version.outputs.version }}
+      cancel-in-progress: false
     env:
       # The Registry packer uses Git's file list. Keep Unicode filenames literal.
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: core.quotePath
       GIT_CONFIG_VALUE_0: "false"
     steps:
+      - name: Check whether the version already exists
+        id: registry
+        env:
+          PROJECT_VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError
+          from urllib.parse import quote
+          from urllib.request import urlopen
+
+          version = os.environ["PROJECT_VERSION"]
+          url = "https://api.comfy.org/nodes/comfyui-mie-tela/versions/" + quote(version, safe="")
+          try:
+              with urlopen(url, timeout=15) as response:
+                  status = json.load(response).get("status", "status unavailable")
+              print(f"Registry already has {version} ({status}).")
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  print("missing=true", file=output)
+          PY
       - name: Publish to Comfy Registry
+        if: steps.registry.outputs.missing == 'true'
         uses: Comfy-Org/publish-node-action@v1
         with:
           personal_access_token: ${{ secrets.REGISTRY_ACCESS_TOKEN }}

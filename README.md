@@ -1,8 +1,18 @@
 # ComfyUI-Mie-Tela
 
+<img align="right" src="assets/icon.png" alt="ComfyUI-Mie-Tela icon" width="96">
+
 [English](README.md) | [简体中文](README_CN.md)
 
-Run MiniMax H3 video generation with the [Sfumato Tela](https://github.com/sfumato-ai/tela) runtime in ComfyUI. The two-stage workflow uses ComfyUI's H3 latent upscaler between two Tela sampling passes.
+ComfyUI-Mie-Tela brings the [Sfumato Tela](https://github.com/sfumato-ai/tela) sampler into ComfyUI for MiniMax H3. Select your model and connect prompts and media in the graph, then use the sampler’s separate video latent, frame, and audio outputs.
+
+## What you can do
+
+- **Generate with FL2VA or Ref2VA.** Use FL2VA for text-to-video, with an optional first frame, last frame, or both. Use Ref2VA with reference images or a guide video, plus optional reference audio.
+- **Use acceleration LoRAs.** Pair a compatible LoRA with its sampling preset, such as the matching Pika FL2VA or Ref2VA adapter with `pika_6`. Chain **Tela Add LoRA 🐑** nodes to combine LoRAs with individual strengths.
+- **Upscale and refine in two stages.** Generate a video latent, upscale it in ComfyUI, then refine it with either Tela sampler. The two-stage example combines the refined frames with the first-stage audio.
+
+**Platform support**. Windows x64 and Linux x86_64 with a CUDA-capable NVIDIA GPU and a compatible driver.
 
 ## Install on Windows
 
@@ -22,7 +32,13 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
-Automatic runtime setup targets Windows x64 and requires an NVIDIA GPU with CUDA. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path and run **Tela Check Runtime 🐑**. The legacy **Tela Render 🐑** node needs `ffmpeg` and `ffprobe` on ComfyUI’s PATH.
+## Install on Linux
+
+1. Install the plugin with **ComfyUI Manager** or clone it into `ComfyUI/custom_nodes`. For a manual installation, activate ComfyUI’s Python environment and run `python install.py` from the plugin directory.
+2. The installer downloads and verifies the official **Tela v0.4.8 Linux x86_64** archive (about **601 MB**) and installs it under `.runtime/tela-v0.4.8-linux-x86_64`. If the download is slow or fails, get `tela-linux-x86_64.tar.gz` from [Tela’s v0.4.8 release](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8), place the intact archive next to `install.py`, and restart ComfyUI.
+3. Add **Tela Check Runtime 🐑** and click **Check Runtime** to verify CUDA before running a workflow.
+
+On either platform, you can set `TELA_EXECUTABLE` to the executable inside an existing Tela distribution and run **Tela Check Runtime 🐑**. The legacy **Tela Render 🐑** node needs `ffmpeg` and `ffprobe` on ComfyUI’s PATH.
 
 ## Nodes
 

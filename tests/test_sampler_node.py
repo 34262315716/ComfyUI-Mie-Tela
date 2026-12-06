@@ -5,6 +5,7 @@ import tempfile
 import types
 import unittest
 from unittest.mock import Mock, patch
+import weakref
 
 import numpy as np
 import torch
@@ -107,7 +108,7 @@ class SamplerNodeTest(unittest.TestCase):
                     self.subTest(model_type=model_type, denoise=denoise),
                     patch.dict(sys.modules, {"comfy_extras": types.ModuleType("comfy_extras"),
                                              "comfy_extras.nodes_audio": fake_audio_nodes}),
-                    patch.object(sampler_node, "encode_conditions", return_value=[("cond", {})]),
+                    patch.object(sampler_node, "encode_conditions", return_value=([("cond", {})], Mock())),
                     patch.object(sampler_node, "load_vae", return_value=fake_vae),
                     patch.object(sampler_node, "refine_latent", return_value=populated) as refine_mock,
                 ):
@@ -125,13 +126,44 @@ class SamplerNodeTest(unittest.TestCase):
                         refine_mock.assert_not_called()
         fake_audio_nodes.VAEEncodeAudio.execute.assert_not_called()
 
+    def test_refinement_keeps_encoder_alive_for_subprocess_vram_cleanup(self):
+        latent = {"samples": torch.ones((1, 24, 17, 20, 32))}
+        encoder_refs = []
+
+        def encode_conditions(*args, **kwargs):
+            encoder = Mock()
+            encoder_refs.append(weakref.ref(encoder))
+            return [], encoder
+
+        def refine_latent(*args, **kwargs):
+            self.assertIsNotNone(encoder_refs[0]())
+            return latent
+
+        with (
+            patch.object(sampler_node, "encode_conditions", side_effect=encode_conditions),
+            patch.object(sampler_node, "refine_latent", side_effect=refine_latent),
+            patch.object(sampler_node, "sampler_outputs", return_value=latent),
+        ):
+            sampler_node.sample_h3(
+                samples=latent, start_from="input latent", model_type="FL2VA",
+                checkpoint="ckpt.safetensors", prompt="refine", sampler="euler",
+                steps=3, denoise=0.2, seed=77, vram_budget="auto",
+                text_encoder="enc.safetensors", video_vae="video.safetensors", audio_vae="audio.safetensors",
+            )
+        self.assertIsNone(encoder_refs[0]())
+
     def test_latent_and_refine_nodes_retain_logs_while_deleting_large_tensors(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             fake_exe = root / "runtime" / "bin" / "tela.exe"
             fake_exe.parent.mkdir(parents=True)
             fake_exe.write_bytes(b"exe")
-            (fake_exe.parent / ("h3.dll" if latent_node.os.name == "nt" else "libh3.so")).write_bytes(b"dll")
+            if sys.platform == "win32":
+                library = fake_exe.with_name("h3.dll")
+            else:
+                library = fake_exe.parent.parent / "lib" / "libh3.so"
+                library.parent.mkdir()
+            library.write_bytes(b"library")
             tok = root / "runtime" / "assets" / "qwen2-tokenizer"
             tok.mkdir(parents=True)
             (tok / "vocab.json").write_text("{}", encoding="utf-8")

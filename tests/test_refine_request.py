@@ -81,7 +81,7 @@ class TelaRefineRequestTest(unittest.TestCase):
         class FakeLayout:
             def __init__(self, *_args, **_kwargs):
                 # Emit ref_img BEFORE cond to verify segment-order collection.
-                self.segments = [(0, 2, "text"), (2, 3, "ref_img"), (3, 4, "cond"), (4, 5, "video")]
+                self.segments = [(0, 2, "text"), (2, 3, "ref_img"), (3, 4, "cond"), (4, 4, "audio"), (4, 5, "video")]
                 self.position_ids = torch.zeros((5, 3), dtype=torch.int32)
 
         fake_minimax = types.ModuleType("comfy.ldm.minimax.model")
@@ -106,6 +106,7 @@ class TelaRefineRequestTest(unittest.TestCase):
                 },
             )]
             req = build_request(video, None, positive, torch.tensor([0.2, 0.0]), seed=9)
+            self.assertEqual(req["segments"][:, :3].tolist(), [[0, 2, 0], [2, 3, 3], [3, 4, 1], [4, 5, 6]])
             self.assertEqual(float(req["cond_video"][0, 0]), 7.0)
             self.assertEqual(float(req["cond_video"][1, 0]), 2.0)
 

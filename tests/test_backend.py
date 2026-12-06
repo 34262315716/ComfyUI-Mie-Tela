@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import backend
+from _comfy_stubs import load_plugin_module
+
+backend = load_plugin_module("backend")
 
 
 class ReferenceFrameRateTest(unittest.TestCase):
@@ -217,7 +218,7 @@ class OutputProcessTest(unittest.TestCase):
             self.assertTrue(output.with_suffix(".log").is_file())
             joined = "\n".join(captured.output)
             self.assertIn("dit_stream resident=22/50", joined)
-            self.assertIn("WARNING:backend:[Mie-Tela] [tela:perf:warn] text_evictions=1", joined)
+            self.assertIn(f"WARNING:{backend.logger.name}:[Mie-Tela] [tela:perf:warn] text_evictions=1", joined)
             self.assertNotIn("unrelated verbose line", joined)
 
 

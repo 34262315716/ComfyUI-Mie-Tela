@@ -11,8 +11,8 @@ from aiohttp import web
 from comfy_api.latest import io
 from server import PromptServer
 
-from .backend import find_executable, probe_tela_runtime
-from .install import REQUIRED_WINDOWS_FILES
+from .backend import find_executable, find_h3_library, probe_tela_runtime
+from .install import REQUIRED_LINUX_FILES, REQUIRED_WINDOWS_FILES, load_runtime_release, runtime_directory
 
 
 logger = logging.getLogger(__name__)
@@ -25,24 +25,15 @@ COMMON_RUNTIME_ASSETS = (
 )
 
 
-def _verify_runtime_files(executable: Path, managed_root: Path) -> None:
+def _verify_runtime_files(executable: Path, managed_root: Path | None) -> None:
     runtime = executable.parent.parent
-    if sys.platform == "win32":
-        if runtime.resolve() == managed_root.resolve():
-            required = REQUIRED_WINDOWS_FILES
-        else:
-            if not executable.with_name("h3.dll").is_file():
-                raise FileNotFoundError(f"h3.dll was not found beside {executable}.")
-            required = COMMON_RUNTIME_ASSETS
-        missing = [name for name in required if not (runtime / name).is_file()]
-        if missing:
-            raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
-    else:
-        if not (executable.parent / "libh3.so").is_file():
-            raise FileNotFoundError(f"libh3.so was not found beside {executable}.")
-        missing = [name for name in COMMON_RUNTIME_ASSETS if not (runtime / name).is_file()]
-        if missing:
-            raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
+    find_h3_library(executable)
+    required = COMMON_RUNTIME_ASSETS
+    if managed_root is not None and runtime.resolve() == managed_root.resolve():
+        required = REQUIRED_WINDOWS_FILES if sys.platform == "win32" else REQUIRED_LINUX_FILES
+    missing = [name for name in required if not (runtime / name).is_file()]
+    if missing:
+        raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
 
 
 def check_runtime_status(on_progress=None):
@@ -50,14 +41,14 @@ def check_runtime_status(on_progress=None):
         on_progress({"event": "progress", "phase": "runtime"})
 
     root = Path(__file__).resolve().parent
-    release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
-    managed_root = root / ".runtime" / f"tela-{release['version']}"
+    release = load_runtime_release(root)
+    managed_root = runtime_directory(root / ".runtime", release) if release is not None else None
     try:
         executable = find_executable()
         _verify_runtime_files(executable, managed_root)
     except FileNotFoundError as error:
         result = {"runtime_ready": False, "status": str(error)}
-        if sys.platform == "win32":
+        if release is not None:
             result["download"] = {"official": release["url"], "archive": release["name"], "directory": str(root)}
         return result
 

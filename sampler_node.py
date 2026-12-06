@@ -70,19 +70,21 @@ def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, soun
     width, height, frames = geometry
     if mode == "FL2VA":
         vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache) if first is not None or last is not None else None
-        return MiniMaxH3ImageToVideo.execute(clip, vae, prompt, width, height, frames, first, last).args[0]
+        conditions = MiniMaxH3ImageToVideo.execute(clip, vae, prompt, width, height, frames, first, last).args[0]
+        return conditions, clip
 
     components = guide.get_components() if guide is not None else None
     soundtrack = components.audio if components is not None and sound is None else None
     vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache) if pictures or components is not None else None
     reference_vae = load_vae(audio_vae, AUDIO_VAE, cache=vae_cache) if sound is not None or soundtrack is not None else None
-    return MiniMaxH3ReferenceToVideo.execute(
+    conditions = MiniMaxH3ReferenceToVideo.execute(
         clip, prompt, width, height, frames, vae=vae, audio_vae=reference_vae,
         ref_images={f"ref_image_{i}": img for i, img in enumerate(pictures)},
         ref_videos={"ref_video_0": video_at_h3_fps(components)} if components is not None else None,
         ref_video_audios={"ref_video_audio_0": soundtrack} if soundtrack is not None else None,
         ref_audios={"ref_audio_0": sound} if sound is not None else None,
     ).args[0]
+    return conditions, clip
 
 
 def sampler_schema(node_id, display_name, model_type=None):
@@ -252,10 +254,10 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 
-    positive = encode_conditions(model_type, geometry, prompt, first, last_frame, pictures,
-                                 reference_video, reference_audio,
-                                 text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
-                                 vae_cache=vae_cache)
+    positive, clip = encode_conditions(model_type, geometry, prompt, first, last_frame, pictures,
+                                       reference_video, reference_audio,
+                                       text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
+                                       vae_cache=vae_cache)
     if audio_latent is not None and audio_latent.shape[-1]:
         from comfy_extras.nodes_audio import vae_decode_audio
 
@@ -263,6 +265,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
     else:
         out_audio = silent_audio(frames)
-    vae_cache.clear()
+    # ComfyUI tracks patchers by weak reference. Keep them alive through the VRAM handoff.
     refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift)
+    del clip
+    vae_cache.clear()
     return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)

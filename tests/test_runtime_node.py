@@ -56,7 +56,9 @@ class RuntimeNodeTest(unittest.TestCase):
             bin_dir.mkdir(parents=True)
             exe = bin_dir / "tela"
             exe.write_bytes(b"elf")
-            (bin_dir / "libh3.so").write_bytes(b"so")
+            lib_dir = bin_dir.parent / "lib"
+            lib_dir.mkdir()
+            (lib_dir / "libh3.so").write_bytes(b"so")
             with patch.object(runtime_node, "find_executable", return_value=exe), \
                  patch.object(runtime_node.sys, "platform", "linux"):
                 result = runtime_node.check_runtime_status()

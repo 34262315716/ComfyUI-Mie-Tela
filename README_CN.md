@@ -1,8 +1,18 @@
 # ComfyUI-Mie-Tela
 
+<img align="right" src="assets/icon.png" alt="ComfyUI-Mie-Tela 图标" width="96">
+
 [English](README.md) | [简体中文](README_CN.md)
 
-在 ComfyUI 中调用 [Sfumato Tela](https://github.com/sfumato-ai/tela) 运行 MiniMax H3 视频生成。两阶段工作流在两次 Tela 采样之间使用 ComfyUI 的 H3 latent 放大。
+ComfyUI-Mie-Tela 把 [Sfumato Tela](https://github.com/sfumato-ai/tela) 的 MiniMax H3 采样接入 ComfyUI。你可以在工作流里选模型、接提示词和参考素材，分别取得视频 latent、解码后的画面帧和音轨。
+
+## 插件可以做什么
+
+- **用 FL2VA 或 Ref2VA 生成视频。** FL2VA 支持纯文生视频，也可以只接首帧、只接尾帧或同时接首尾帧。Ref2VA 可接参考图或引导视频，还可搭配参考音频。
+- **接入加速 LoRA。** 为模型选用匹配的加速 LoRA 和采样预设，例如用对应的 Pika FL2VA 或 Ref2VA LoRA 搭配 `pika_6`。多个 LoRA 可以用 **Tela Add LoRA 🐑** 串联，分别设置强度。
+- **做两阶段放大和二采。** 一采生成视频 latent，先在 ComfyUI 中放大，再用 FL2VA 或 Ref2VA 二采细化。两阶段示例用二采画面和一采音轨合成成片。
+
+**平台支持**。支持 Windows x64 和 Linux x86_64，需要支持 CUDA 的 NVIDIA 显卡及兼容的驱动。
 
 ## Windows 安装
 
@@ -22,7 +32,13 @@
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
-自动安装运行时适用于 Windows x64，需使用支持 CUDA 的 NVIDIA 显卡。已经有 Tela 时，可以用 `TELA_EXECUTABLE` 指向完整发行目录中的程序，再运行 **Tela Check Runtime 🐑**。旧版 **Tela Render 🐑** 节点需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。
+## Linux 安装
+
+1. 通过 **ComfyUI Manager** 安装插件，或将仓库克隆到 `ComfyUI/custom_nodes`。手动安装时，激活 ComfyUI 使用的 Python 环境，再在插件目录执行 `python install.py`。
+2. 安装器会下载并校验官方 **Tela v0.4.8 Linux x86_64** 运行时，约 **601 MB**，解压到 `.runtime/tela-v0.4.8-linux-x86_64`。下载缓慢或失败时，从 [Tela v0.4.8 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 下载 `tela-linux-x86_64.tar.gz`，将原始压缩包放到 `install.py` 同级目录，然后重启 ComfyUI。
+3. 添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。确认 CUDA 初始化成功后，再运行工作流。
+
+Windows 和 Linux 都可以通过 `TELA_EXECUTABLE` 指向现有 Tela 发行目录中的可执行文件，再运行 **Tela Check Runtime 🐑**。旧版 **Tela Render 🐑** 节点需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。
 
 ## 节点
 

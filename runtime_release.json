@@ -2,5 +2,11 @@
   "version": "v0.4.8",
   "name": "tela-windows-x86_64.zip",
   "url": "https://github.com/sfumato-ai/tela/releases/download/v0.4.8/tela-windows-x86_64.zip",
-  "sha256": "e9d8aa2a2bebed4f41c9b7eebd916d5375e1d7576c2fac711d3b09238f090107"
+  "sha256": "e9d8aa2a2bebed4f41c9b7eebd916d5375e1d7576c2fac711d3b09238f090107",
+  "linux": {
+    "name": "tela-linux-x86_64.tar.gz",
+    "url": "https://github.com/sfumato-ai/tela/releases/download/v0.4.8/tela-linux-x86_64.tar.gz",
+    "sha256": "2b3b2e5672331277e3f5167d43d36093a1af0d6e88dd12a1adc6c8a12f1041d2",
+    "directory": "tela-v0.4.8-linux-x86_64"
+  }
 }

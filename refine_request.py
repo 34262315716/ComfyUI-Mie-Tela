@@ -150,8 +150,9 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
                         for item in refs if item["kind"] in ("image", "video", "video_audio")),
         "video": iter(((t, h // 2, w // 2),)),
     }
+    # ComfyUI emits a zero-row audio segment for video-only latents. Tela requires nonempty segments.
     segments = [[start, end, SEGMENT_KINDS.index(kind), *(next(grids[kind]) if kind in grids else (0, 0, 0))]
-                for start, end, kind in layout.segments]
+                for start, end, kind in layout.segments if kind != "audio" or start < end]
     tags = metadata.get("minimax_token_tags")
     tags = tags.detach().reshape(-1).to(device="cpu", dtype=torch.uint8) if tags is not None else torch.ones(text_rows, dtype=torch.uint8)
     visual_aug = float(metadata.get("minimax_visual_cond_noise_aug", VISUAL_COND_TIMESTEP))
