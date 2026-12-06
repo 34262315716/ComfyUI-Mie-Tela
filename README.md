@@ -22,7 +22,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
-ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render 🐑**. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path. Automatic setup and the check node target Windows x64.
+Automatic runtime setup targets Windows x64 and requires an NVIDIA GPU with CUDA. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path and run **Tela Check Runtime 🐑**. The legacy **Tela Render 🐑** node needs `ffmpeg` and `ffprobe` on ComfyUI’s PATH.
 
 ## Nodes
 
@@ -33,7 +33,7 @@ ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render �
 | **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
 | **Tela Add LoRA 🐑** | Adds one LoRA with its own weight and application mode. Connect the last node's output to either sampler. |
 
-Both samplers support `empty latent` for generation and `input latent` for refinement. Connect the decoded `IMAGE` frames and `AUDIO` to **Create Video** at 24 fps, then connect it to **Save Video**. For VideoHelperSuite, connect the same outputs to **Video Combine** and set its frame rate to 24. Use `LATENT` for upscaling or another sampling stage.
+Both samplers support `empty latent` for generation and `input latent` for refinement. Connect the decoded `IMAGE` frames and `AUDIO` to **Create Video** at 24 fps, then connect it to **Save Video**. With VideoHelperSuite, set **Video Combine** to 24 fps and enable `save_output` to save to ComfyUI’s output folder. Use `video_latent` for upscaling or another sampling stage.
 
 Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `input latent`, select a Video VAE that ComfyUI can load, such as the H3 FP16 Video VAE in the two-stage example. The default VRAM budget is `auto`.
 
@@ -41,9 +41,9 @@ Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `
 
 ## Connect references and LoRAs
 
-- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler (`branch`, `fold`, or `ref` mode). The `pika_6` preset fixes the step count at 6 and denoise at 1.0. Add the Pika LoRA through the same socket.
+- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler (`branch`, `fold`, or `ref` mode). For `pika_6`, connect the matching Pika FL2VA or Ref2VA adapter. This preset fixes the step count at 6 and denoise at 1.0.
 - **Images**. FL2VA uses **First Frame** and **Last Frame** for the opening and closing frames. In Ref2VA, connect **Add Reference Picture** to reveal the next socket, up to **nine** images. Connected images are numbered from `<Picture 1>` onward.
-- **Video and audio**. Ref2VA accepts one guide through **Add Reference Video**, as either `VIDEO` or a VideoHelperSuite `IMAGE` frame batch. The sampler reads `VIDEO` metadata and converts the guide to 24 fps. `IMAGE` batches are interpreted at 24 fps, so set VideoHelperSuite's **force_rate** to 24 when loading other frame rates. Connect audio separately if needed. Pair **Add Reference Audio** with a picture or guide and refer to them as `<Video 1>` and `<Audio 1>`.
+- **Video and audio**. **Reference Video (Ref2VA)** takes one guide, referenced as `<Video 1>`. The sampler reads the frame rate from a `VIDEO` input and converts the guide to 24 fps. For VideoHelperSuite `IMAGE` batches, set **force_rate** to 24 when loading footage at another frame rate. **Reference Audio (Ref2VA)** takes one audio clip, referenced as `<Audio 1>`, and requires a picture or guide video.
 - **Keep Audio**. In `empty latent` mode, both FL2VA and Ref2VA use this socket for a fixed soundtrack. Leave it unconnected for automatic audio handling. In `input latent` mode, both samplers ignore this socket.
 
 The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The bundled Tela v0.4.8 accepts one guide video and one independent audio clip per render.
@@ -52,7 +52,7 @@ The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists u
 
 The nodes use ComfyUI’s model folders and any extra folders defined in `extra_model_paths.yaml`.
 
-Both samplers let you select registered weights under **Text Encoder**, **Video VAE**, and **Audio VAE** using the recommended filenames below. Use the INT8 Video VAE for `empty latent` generation and the FP16 Video VAE whenever ComfyUI encodes references or decodes frames in `input latent` refinement. A separate **VAE Decode** node uses the VAE connected to it.
+Both samplers let you select registered weights under **Text Encoder**, **Video VAE**, and **Audio VAE** using the recommended filenames below. The INT8 Video VAE works for `empty latent` generation. In `input latent` mode, ComfyUI encodes references and decodes output frames, and the example uses the FP16 Video VAE for this stage. A separate **VAE Decode** node uses the VAE connected to it.
 
 | ComfyUI folder | File |
 | --- | --- |

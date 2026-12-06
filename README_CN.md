@@ -22,7 +22,7 @@
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
-**Tela Render 🐑** 需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。已经有 Tela 时，也可以用 `TELA_EXECUTABLE` 指向完整发行目录中的程序。自动安装和检查节点面向 Windows x64。
+自动安装运行时适用于 Windows x64，需使用支持 CUDA 的 NVIDIA 显卡。已经有 Tela 时，可以用 `TELA_EXECUTABLE` 指向完整发行目录中的程序，再运行 **Tela Check Runtime 🐑**。旧版 **Tela Render 🐑** 节点需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。
 
 ## 节点
 
@@ -33,7 +33,7 @@
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Add LoRA 🐑** | 向 LoRA 栈添加一项，分别设置权重和应用方式。将最后一个节点的输出接到采样器。 |
 
-两个采样器都支持 `empty latent` 一采和 `input latent` 二采。将解码后的 `IMAGE` 帧批次和 `AUDIO` 接入 **创建视频**，帧率设为 24，再接 **保存视频**。也可以把这两个输出直接接到 VideoHelperSuite 的 **Video Combine**，帧率同样设为 24。`LATENT` 可以接放大或下一阶段采样。
+两个采样器都支持 `empty latent` 一采和 `input latent` 二采。将解码后的 `IMAGE` 帧批次和 `AUDIO` 接入 **创建视频**，帧率设为 24，再接 **保存视频**。使用 VideoHelperSuite 时，把 **Video Combine** 的帧率设为 24，并打开 `save_output` 将成片保存到 ComfyUI 的输出目录。`video_latent` 可以接放大或下一阶段采样。
 
 请分别选择模型、**Text Encoder**、**Video VAE** 和 **Audio VAE**。使用 `input latent` 时，Video VAE 需要能被 ComfyUI 加载，例如两阶段示例的 H3 FP16 Video VAE。显存预算默认是 `auto`。
 
@@ -41,9 +41,9 @@
 
 ## 连接多个 LoRA 和参考素材
 
-- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。`pika_6` 固定为 6 步、降噪 1.0，Pika LoRA 也用同一个插口。
+- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。用 `pika_6` 时接入对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
-- **参考视频和音频**。Ref2VA 的 **Add Reference Video** 同时接收 `VIDEO` 和 VideoHelperSuite 的 `IMAGE` 帧批次。接 `VIDEO` 时自动读取帧率并转为 24 fps。`IMAGE` 按 24 fps 读取，加载其他帧率的素材时，请把 VideoHelperSuite 的 **force_rate** 设为 24。音频按需单独连接。**Add Reference Audio** 需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。
+- **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词里用 `<Video 1>` 指代。接 `VIDEO` 时会读取帧率并转为 24 fps。用 VideoHelperSuite 载入其他帧率的素材输出 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 接收一段参考音频，提示词里用 `<Audio 1>` 指代，需搭配参考图或引导视频。
 - **Keep Audio**。FL2VA 和 Ref2VA 在 `empty latent` 模式下会使用这条音轨，插口留空时自动处理音频。选用 `input latent` 时，两个采样节点都会忽略此插口。
 
 [MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。插件使用的 Tela v0.4.8 每次渲染接收 1 段引导视频和 1 段独立音频。
@@ -52,7 +52,7 @@
 
 节点会读取 ComfyUI 的模型目录，以及 `extra_model_paths.yaml` 里配置的外置模型目录。
 
-FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VAE** 下拉框中显式选择已登记的权重文件（推荐文件名见下表）。一采（`empty latent`）可使用 INT8 视频 VAE，二采（`input latent`）在编码参考素材或解码输出帧时需选择 ComfyUI 可直接加载的 FP16 视频 VAE。工作流里单独的 **VAE Decode** 仍使用它连接的 VAE。
+FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VAE** 下拉框中选择已登记的权重文件（推荐文件名见下表）。一采（`empty latent`）可使用 INT8 视频 VAE。二采（`input latent`）由 ComfyUI 编码参考素材和解码输出帧，示例使用 FP16 视频 VAE。工作流里单独的 **VAE Decode** 使用它连接的 VAE。
 
 | ComfyUI 目录 | 文件 |
 | --- | --- |
