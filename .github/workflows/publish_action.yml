@@ -11,6 +11,11 @@ jobs:
     name: Publish custom node
     if: github.repository == 'MieMieeeee/ComfyUI-Mie-Tela'
     runs-on: ubuntu-latest
+    env:
+      # The Registry packer uses Git's file list. Keep Unicode filenames literal.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.quotePath
+      GIT_CONFIG_VALUE_0: "false"
     steps:
       - name: Publish to Comfy Registry
         uses: Comfy-Org/publish-node-action@v1
