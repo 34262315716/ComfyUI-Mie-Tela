@@ -37,6 +37,8 @@ Both samplers support `empty latent` for generation and `input latent` for refin
 
 Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `input latent`, select a Video VAE that ComfyUI can load, such as the H3 FP16 Video VAE in the two-stage example. The default VRAM budget is `auto`.
 
+**INT8 TileShare** is an advanced option for Tela's video VAE decoder in `empty latent` mode. It defaults to off. Enabling it changes how Tela processes neighboring tiles and may make tile boundaries visible.
+
 ## Connect references and LoRAs
 
 - **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler (`branch`, `fold`, or `ref` mode). The `pika_6` preset fixes the step count at 6 and denoise at 1.0. Add the Pika LoRA through the same socket.

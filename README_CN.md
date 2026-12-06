@@ -37,6 +37,8 @@
 
 请分别选择模型、**Text Encoder**、**Video VAE** 和 **Audio VAE**。使用 `input latent` 时，Video VAE 需要能被 ComfyUI 加载，例如两阶段示例的 H3 FP16 Video VAE。显存预算默认是 `auto`。
 
+**INT8 TileShare** 是 Tela 在 `empty latent` 模式下的高级视频 VAE 解码选项，默认关闭。开启后会改变相邻图块的处理方式，画面中可能出现块间接缝。
+
 ## 连接多个 LoRA 和参考素材
 
 - **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。`pika_6` 固定为 6 步、降噪 1.0，Pika LoRA 也用同一个插口。

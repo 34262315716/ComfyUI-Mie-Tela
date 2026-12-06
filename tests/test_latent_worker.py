@@ -53,6 +53,19 @@ class TelaLatentTest(unittest.TestCase):
         self.assertLess(mid[0], step_done[0])
         self.assertEqual(done[0], done[1])
 
+    def test_tileshare_is_opt_in_for_native_video_decode(self):
+        job = dict(checkpoint="E:/h3.safetensors", text_encoder="E:/encoder.safetensors",
+                   video_vae="F:/video.safetensors", audio_vae="F:/audio.safetensors",
+                   tokenizer="F:/assets/tokenizer", vram_budget="auto", sampler="euler",
+                   knots="1,0", loras=[])
+        option = "quant=vae-video-dec=int8:tile"
+        default = latent_worker.generation_options(job)
+        self.assertNotIn(option, default)
+        self.assertEqual(latent_worker.generation_options(dict(job, vae_tileshare=False)), default)
+        enabled = latent_worker.generation_options(dict(job, vae_tileshare=True))
+        self.assertEqual(enabled.count(option), 1)
+        self.assertEqual([argument for argument in enabled if argument != option], default)
+
 
 if __name__ == "__main__":
     unittest.main()

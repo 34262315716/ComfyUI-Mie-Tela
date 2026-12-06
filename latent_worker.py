@@ -99,6 +99,8 @@ def generation_options(job):
         f"knots={knots}", f"shift={job.get('shift', '12/3')}", f"audio={job.get('audio_mode', 'generate')}",
         "preview=off", "lora=none",
     ]
+    if job.get("vae_tileshare"):
+        options.append("quant=vae-video-dec=int8:tile")
     for key in ("first_frame", "last_frame"):
         if job.get(key):
             options.append(f"{key.replace('_', '-')}={job[key]}")
