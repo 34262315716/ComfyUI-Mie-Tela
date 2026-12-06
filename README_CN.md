@@ -20,7 +20,7 @@
 
 1. 结束当前安装任务。从 [Tela 官方 GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 或 [夸克网盘备用下载](https://pan.quark.cn/s/bdd6b7526ce2) 获取 **v0.4.8** 的 `tela-windows-x86_64.zip`。
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
-3. 重新运行 `install.py`。安装脚本会优先校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
+3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
 **Tela Render 🐑** 需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。已经有 Tela 时，也可以用 `TELA_EXECUTABLE` 指向完整发行目录中的程序。自动安装和检查节点面向 Windows x64。
 

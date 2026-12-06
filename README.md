@@ -20,7 +20,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 1. End the current installation attempt. Get `tela-windows-x86_64.zip` for **v0.4.8** from [GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) or the [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2).
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
-3. Run `install.py` again. It prioritizes the ZIP in the plugin root, checks its SHA-256, and extracts it. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
+3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
 ComfyUI’s process needs `ffmpeg` and `ffprobe` on its PATH for **Tela Render 🐑**. To use an existing Tela distribution, set `TELA_EXECUTABLE` to its executable path. Automatic setup and the check node target Windows x64.
 

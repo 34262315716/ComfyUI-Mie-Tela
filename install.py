@@ -64,7 +64,7 @@ def extract_archive(archive, destination):
         source.extractall(destination)
 
 
-def install_runtime(runtime_root, release, *, offline_archive=None):
+def install_runtime(runtime_root, release, *, offline_archive=None, offline_only=False):
     runtime_root.mkdir(parents=True, exist_ok=True)
     destination = runtime_root / f"tela-{release['version']}"
     if is_complete(destination):
@@ -80,6 +80,8 @@ def install_runtime(runtime_root, release, *, offline_archive=None):
             if not matches_checksum(archive, release["sha256"]):
                 raise RuntimeError(f"Backup ZIP failed the SHA-256 check for Tela {release['version']}: {archive}")
             print(f"[Mie-Tela] Using verified backup ZIP: {archive}", flush=True)
+        elif offline_only:
+            return None
         elif cached.is_file() and matches_checksum(cached, release["sha256"]):
             archive = cached
             print(f"[Mie-Tela] Using verified cached archive: {archive}", flush=True)
@@ -114,21 +116,25 @@ def install_runtime(runtime_root, release, *, offline_archive=None):
         return destination
 
 
-def main():
+def main(*, offline_only=False):
     if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
-        print("[Mie-Tela] Automatic runtime setup is available on Windows x64.")
+        if not offline_only:
+            print("[Mie-Tela] Automatic runtime setup is available on Windows x64.")
         return 0
 
     root = Path(__file__).resolve().parent
     release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
     offline_archive = root / release["name"]
+    runtime_root = root / ".runtime"
+    if offline_only and (not offline_archive.is_file() or is_complete(runtime_root / f"tela-{release['version']}")):
+        return 0
     try:
-        install_runtime(root / ".runtime", release, offline_archive=offline_archive)
+        install_runtime(runtime_root, release, offline_archive=offline_archive, offline_only=offline_only)
     except Exception as error:
         print(f"[Mie-Tela] Runtime setup failed: {error}", file=sys.stderr, flush=True)
         print(
             f"[Mie-Tela] To install offline, place the complete Tela {release['version']} ZIP at {offline_archive} "
-            "and run install.py again.",
+            "and restart ComfyUI.",
             file=sys.stderr,
             flush=True,
         )

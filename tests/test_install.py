@@ -1,9 +1,13 @@
 import hashlib
 import io
+import json
 import pathlib
+import runpy
+import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import patch
 import zipfile
 
@@ -24,6 +28,50 @@ class RuntimeInstallTest(unittest.TestCase):
     def release(self, data):
         return dict(version="v0.4.8", name="tela-windows-x86_64.zip",
                     url="https://example.test/tela.zip", sha256=hashlib.sha256(data).hexdigest())
+
+    def startup_script(self, plugin, release):
+        source = pathlib.Path(install.__file__).parent
+        for name in ("install.py", "prestartup_script.py"):
+            shutil.copyfile(source / name, plugin / name)
+        (plugin / "runtime_release.json").write_text(json.dumps(release), encoding="utf-8")
+        return plugin / "prestartup_script.py"
+
+    def test_startup_installs_plugin_root_backup_without_network(self):
+        data = self.bundle()
+        with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
+            plugin = pathlib.Path(folder)
+            release = self.release(data)
+            script = self.startup_script(plugin, release)
+            archive = plugin / release["name"]
+            archive.write_bytes(data)
+            with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"):
+                runpy.run_path(str(script))
+            target = plugin / ".runtime" / ("tela-" + release["version"])
+            self.assertTrue(install.is_complete(target))
+            self.assertEqual(archive.read_bytes(), data)
+            request.assert_not_called()
+
+    def test_startup_without_backup_leaves_online_install_to_manager(self):
+        with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
+            plugin = pathlib.Path(folder)
+            script = self.startup_script(plugin, self.release(self.bundle()))
+            with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"):
+                runpy.run_path(str(script))
+            self.assertFalse((plugin / ".runtime").exists())
+            request.assert_not_called()
+
+    def test_startup_reports_bad_backup_and_continues(self):
+        with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
+            plugin = pathlib.Path(folder)
+            release = self.release(self.bundle())
+            script = self.startup_script(plugin, release)
+            (plugin / release["name"]).write_bytes(b"incomplete ZIP")
+            message = io.StringIO()
+            with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"), redirect_stderr(message):
+                runpy.run_path(str(script))
+            self.assertIn("SHA-256", message.getvalue())
+            self.assertIn("restart ComfyUI", message.getvalue())
+            request.assert_not_called()
 
     def test_fresh_install_downloads_and_repeat_reuses(self):
         data = self.bundle()

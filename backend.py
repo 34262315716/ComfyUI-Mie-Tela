@@ -103,7 +103,10 @@ def find_executable() -> Path:
     on_path = shutil.which(name)
     if on_path:
         return Path(on_path).resolve()
-    raise FileNotFoundError("Tela was not found. Run this plugin's install.py on Windows x64, or set TELA_EXECUTABLE.")
+    raise FileNotFoundError(
+        "Tela was not found. On Windows x64, put the matching official Tela ZIP next to install.py "
+        "and restart ComfyUI, or set TELA_EXECUTABLE to an installed runtime."
+    )
 
 
 def probe_tela_runtime(executable: Path):
