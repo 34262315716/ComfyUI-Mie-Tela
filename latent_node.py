@@ -13,8 +13,9 @@ from comfy import model_management
 from comfy_api.latest import io
 
 from .backend import (
-    H3_FPS, LoRA, ensure_temp_root, find_executable, reference_frame_indices,
-    run_output_process, validate_reference_inputs,
+    H3_FPS, LoRA, ensure_temp_root, find_executable, make_comfy_progress_callback,
+    prepare_vram_for_subprocess, reference_frame_indices, run_output_process,
+    validate_guide_frames, validate_reference_inputs,
 )
 from .latent_worker import PIKA_KNOTS
 from .nodes import (
@@ -77,9 +78,9 @@ class TelaPikaLatent(io.ComfyNode):
 def video_at_h3_fps(components):
     frames = components.images
     fps = float(components.frame_rate)
-    if fps == H3_FPS and len(frames):
-        return frames
-    return frames[reference_frame_indices(len(frames), fps)]
+    resampled = frames if (fps == H3_FPS and len(frames)) else frames[reference_frame_indices(len(frames), fps)]
+    validate_guide_frames(len(resampled))
+    return resampled
 
 
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
@@ -114,6 +115,10 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             media.update(sound=str(sound), sound_rate=reference_audio["sample_rate"])
         if audio_mode == "forced" and reference_audio is None:
             raise ValueError("Forced audio needs a reference audio clip or a guide video with an audio track.")
+        # Keep tela.log in ComfyUI's temp folder for post-run inspection and failed renders.
+        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=temp_root))
+        output = output_dir / "tela.npz"
+        progress_file = output_dir / "progress.json"
         config = work / "render.json"
         config.write_text(json.dumps({
             "library": str(library),
@@ -129,20 +134,17 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "references": [str(path) for path in references],
             "prompt": prompt, "width": width, "height": height, "frames": frames,
             "seed": seed, "vram_budget": vram_budget, "preview": preview,
+            "progress_file": str(progress_file),
             **media,
         }), encoding="utf-8")
-        # Keep the process log in ComfyUI's temp folder for failed renders.
-        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=temp_root))
-        output = output_dir / "tela.npz"
         worker = Path(__file__).resolve().with_name("latent_worker.py")
-        model_management.throw_exception_if_processing_interrupted()
-        model_management.unload_all_models()
-        model_management.soft_empty_cache()
-        run_output_process(
-            [sys.executable, str(worker), str(config), str(output)],
-            output, model_management.throw_exception_if_processing_interrupted, "a native H3 latent",
-        )
+        prepare_vram_for_subprocess(model_management)
         try:
+            run_output_process(
+                [sys.executable, str(worker), str(config), str(output)],
+                output, model_management.throw_exception_if_processing_interrupted, "a native H3 latent",
+                progress_file=progress_file, on_progress=make_comfy_progress_callback(),
+            )
             with np.load(output, allow_pickle=False) as data:
                 latent = {"samples": torch.from_numpy(data["latent"]).unsqueeze(0)}
                 audio = {
@@ -153,3 +155,4 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             return latent, audio, preview_frames
         finally:
             output.unlink(missing_ok=True)
+            progress_file.unlink(missing_ok=True)

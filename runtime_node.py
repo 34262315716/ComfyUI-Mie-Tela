@@ -8,7 +8,7 @@ import sys
 from threading import Event
 
 from aiohttp import web
-from comfy_api.latest import io, ui
+from comfy_api.latest import io
 from server import PromptServer
 
 from .backend import find_executable, probe_tela_runtime
@@ -16,6 +16,33 @@ from .install import REQUIRED_WINDOWS_FILES
 
 
 logger = logging.getLogger(__name__)
+_registered_servers: set[int] = set()
+
+COMMON_RUNTIME_ASSETS = (
+    "assets/qwen2-tokenizer/vocab.json",
+    "assets/qwen2-tokenizer/merges.txt",
+    "assets/h3-act-scales.safetensors",
+)
+
+
+def _verify_runtime_files(executable: Path, managed_root: Path) -> None:
+    runtime = executable.parent.parent
+    if sys.platform == "win32":
+        if runtime.resolve() == managed_root.resolve():
+            required = REQUIRED_WINDOWS_FILES
+        else:
+            if not executable.with_name("h3.dll").is_file():
+                raise FileNotFoundError(f"h3.dll was not found beside {executable}.")
+            required = COMMON_RUNTIME_ASSETS
+        missing = [name for name in required if not (runtime / name).is_file()]
+        if missing:
+            raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
+    else:
+        if not (executable.parent / "libh3.so").is_file():
+            raise FileNotFoundError(f"libh3.so was not found beside {executable}.")
+        missing = [name for name in COMMON_RUNTIME_ASSETS if not (runtime / name).is_file()]
+        if missing:
+            raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
 
 
 def check_runtime_status(on_progress=None):
@@ -24,15 +51,10 @@ def check_runtime_status(on_progress=None):
 
     root = Path(__file__).resolve().parent
     release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
+    managed_root = root / ".runtime" / f"tela-{release['version']}"
     try:
         executable = find_executable()
-        if sys.platform == "win32":
-            runtime = executable.parent.parent
-            missing = [name for name in REQUIRED_WINDOWS_FILES if not (runtime / name).is_file()]
-            if missing:
-                raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
-        elif not (executable.parent / "libh3.so").is_file():
-            raise FileNotFoundError(f"libh3.so was not found beside {executable}.")
+        _verify_runtime_files(executable, managed_root)
     except FileNotFoundError as error:
         result = {"runtime_ready": False, "status": str(error)}
         if sys.platform == "win32":
@@ -57,7 +79,6 @@ def check_runtime_status(on_progress=None):
     return {"runtime_ready": True, "summary": summary, "status": "\n".join(lines)}
 
 
-@PromptServer.instance.routes.post("/mie/tela/check-runtime")
 async def check_runtime_endpoint(request):
     response = web.StreamResponse(headers={
         "Content-Type": "application/x-ndjson",
@@ -78,6 +99,9 @@ async def check_runtime_endpoint(request):
     async def inspect():
         try:
             result = await asyncio.to_thread(check_runtime_status, report)
+        except InterruptedError:
+            if not stopped.is_set():
+                events.put_nowait({"event": "error", "status": "Runtime check was interrupted."})
         except Exception:
             logger.exception("Tela runtime check failed")
             events.put_nowait({"event": "error", "status": "Runtime check failed. See the ComfyUI server log."})
@@ -104,6 +128,21 @@ async def check_runtime_endpoint(request):
     return response
 
 
+def register_routes(server_instance=None):
+    instance = server_instance if server_instance is not None else getattr(PromptServer, "instance", None)
+    if instance is None or getattr(instance, "routes", None) is None:
+        return False
+    key = id(instance)
+    if key in _registered_servers:
+        return False
+    instance.routes.post("/mie/tela/check-runtime")(check_runtime_endpoint)
+    _registered_servers.add(key)
+    return True
+
+
+register_routes()
+
+
 class TelaCheckRuntime(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -127,4 +166,8 @@ class TelaCheckRuntime(io.ComfyNode):
     def execute(cls):
         result = check_runtime_status()
         status = result["status"]
-        return io.NodeOutput(result["runtime_ready"], status, ui=ui.PreviewText(status))
+        return io.NodeOutput(
+            result["runtime_ready"],
+            status,
+            ui={"text": (status,), "tela_runtime": (result,)},
+        )

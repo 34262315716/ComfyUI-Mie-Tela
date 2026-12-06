@@ -1,15 +1,27 @@
 """Build and execute an isolated Tela CLI render."""
 from dataclasses import dataclass
 from pathlib import Path
+import gc
 import json
+import logging
 import math
 import os
 import shutil
+import signal
 import subprocess
 
 
+logger = logging.getLogger(__name__)
+
 H3_FPS = 24
 MAX_REFERENCE_IMAGES = 9
+MIN_GUIDE_FRAMES = 5
+TELA_SUMMARY_PREFIXES = ("dit_load ", "dit_stream ", "stages ", "render ·", "[tela:perf]")
+
+
+def validate_guide_frames(frame_count: int) -> None:
+    if frame_count < MIN_GUIDE_FRAMES:
+        raise ValueError(f"The Tela reference video needs at least {MIN_GUIDE_FRAMES} frames at {H3_FPS} fps.")
 
 
 def reference_frame_indices(frame_count: int, source_fps: float) -> list[int]:
@@ -23,6 +35,30 @@ def ensure_temp_root(directory: str | Path) -> Path:
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def prepare_vram_for_subprocess(model_management) -> None:
+    model_management.throw_exception_if_processing_interrupted()
+    gc.collect()
+    model_management.unload_all_models()
+    gc.collect()
+    model_management.soft_empty_cache()
+
+
+def make_comfy_progress_callback():
+    try:
+        from comfy_api.latest import ComfyAPISync
+        api = ComfyAPISync()
+    except Exception:
+        return None
+
+    def report(value: int, total: int) -> None:
+        try:
+            api.execution.set_progress(value, total)
+        except Exception:
+            pass
+
+    return report
 
 
 @dataclass(frozen=True)
@@ -170,28 +206,84 @@ def run_render(command, output: Path, check_interrupted) -> None:
     run_output_process(command, output, check_interrupted, "an MP4")
 
 
-def run_output_process(command, output: Path, check_interrupted, description: str) -> None:
+def _terminate_process_tree(process: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, check=False,
+        )
+    elif hasattr(os, "killpg"):
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
+
+def _read_progress(progress_file: Path | None, last_reported, on_progress):
+    if progress_file is None or on_progress is None or not progress_file.is_file():
+        return last_reported
+    try:
+        payload = json.loads(progress_file.read_text(encoding="utf-8"))
+        current = (int(payload["value"]), int(payload["max"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return last_reported
+    if current != last_reported and current[1] > 0:
+        on_progress(*current)
+        return current
+    return last_reported
+
+
+def run_output_process(
+    command, output: Path, check_interrupted, description: str,
+    *, progress_file: Path | None = None, on_progress=None,
+) -> None:
     log_path = output.with_suffix(".log")
     check_interrupted()
+    last_reported = None
+    popen_kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            **popen_kwargs,
         )
         try:
             while process.poll() is None:
                 check_interrupted()
+                last_reported = _read_progress(progress_file, last_reported, on_progress)
                 try:
                     process.wait(timeout=0.25)
                 except subprocess.TimeoutExpired:
                     continue
+            last_reported = _read_progress(progress_file, last_reported, on_progress)
         finally:
             if process.poll() is None:
-                process.kill()
-                process.wait()
+                _terminate_process_tree(process)
 
     if process.returncode or not output.is_file() or not output.stat().st_size:
         with log_path.open("rb") as log:
             log.seek(max(0, log_path.stat().st_size - 8192))
             tail = log.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Tela did not produce {description} (exit {process.returncode}). Log: {log_path}\n{tail}")
+    _emit_tela_summary(log_path)
+
+
+def _emit_tela_summary(log_path: Path) -> None:
+    if not log_path.is_file():
+        return
+    try:
+        with log_path.open("rb") as log:
+            log.seek(max(0, log_path.stat().st_size - 16384))
+            tail = log.read().decode("utf-8", errors="replace")
+    except OSError:
+        return
+    for raw_line in tail.splitlines():
+        line = raw_line.strip()
+        if line.startswith("[tela:perf:warn]"):
+            logger.warning("[Mie-Tela] %s", line)
+        elif line.startswith(TELA_SUMMARY_PREFIXES):
+            logger.info("[Mie-Tela] %s", line)
+    logger.debug("[Mie-Tela] Process log retained at %s", log_path)

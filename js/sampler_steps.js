@@ -45,12 +45,17 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, args);
             const sampler = this.widgets?.find((widget) => widget.name === "sampler");
             const steps = this.widgets?.find((widget) => widget.name === "steps");
+            const denoise = this.widgets?.find((widget) => widget.name === "denoise");
             if (!sampler || !steps) return result;
 
             const syncSteps = () => {
                 const fixed = sampler.value === "pika_6";
-                if (fixed) steps.value = 6;
+                if (fixed) {
+                    steps.value = 6;
+                    if (denoise) denoise.value = 1.0;
+                }
                 steps.disabled = fixed;
+                if (denoise) denoise.disabled = fixed;
                 this.setDirtyCanvas?.(true, true);
             };
 

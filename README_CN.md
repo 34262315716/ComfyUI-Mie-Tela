@@ -39,10 +39,10 @@
 
 ## 连接多个 LoRA 和参考素材
 
-- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器。`pika_6` 固定为 6 步，Pika LoRA 也用同一个插口。
+- **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。`pika_6` 固定为 6 步、降噪 1.0，Pika LoRA 也用同一个插口。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
 - **参考视频和音频**。Ref2VA 的 **Add Reference Video** 同时接收 `VIDEO` 和 VideoHelperSuite 的 `IMAGE` 帧批次。接 `VIDEO` 时自动读取帧率并转为 24 fps。`IMAGE` 按 24 fps 读取，加载其他帧率的素材时，请把 VideoHelperSuite 的 **force_rate** 设为 24。音频按需单独连接。**Add Reference Audio** 需要搭配图或视频，提示词用 `<Video 1>` 和 `<Audio 1>` 指代。
-- **Keep Audio**。FL2VA 和 Ref2VA 都可以接入要保留的音轨。空 latent 生成时优先将这条音轨作为成片声音，二采时固定并输出这条音轨。插口留空时自动处理音频，包括按参考生成新音频或沿用输入 latent 内已有的音轨。
+- **Keep Audio**。FL2VA 和 Ref2VA 在 `empty latent` 模式下会使用这条音轨，插口留空时自动处理音频。选用 `input latent` 时，两个采样节点都会忽略此插口。
 
 [MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。插件使用的 Tela v0.4.8 每次渲染接收 1 段引导视频和 1 段独立音频。
 
@@ -50,7 +50,7 @@
 
 节点会读取 ComfyUI 的模型目录，以及 `extra_model_paths.yaml` 里配置的外置模型目录。
 
-FL2VA 和 Ref2VA 节点都可在 **Text Encoder**、**Video VAE** 和 **Audio VAE** 下拉框中选择已登记的权重文件。默认 `auto` 按下表查找。视频 VAE 在一采默认用 INT8，在二采用到参考图或视频编码时默认用 FP16。工作流里单独的 **VAE Decode** 仍使用它连接的 VAE。
+FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VAE** 下拉框中显式选择已登记的权重文件（推荐文件名见下表）。一采（`empty latent`）可使用 INT8 视频 VAE，二采（`input latent`）在编码参考素材或解码输出帧时需选择 ComfyUI 可直接加载的 FP16 视频 VAE。工作流里单独的 **VAE Decode** 仍使用它连接的 VAE。
 
 | ComfyUI 目录 | 文件 |
 | --- | --- |
@@ -70,7 +70,7 @@ FL2VA 和 Ref2VA 节点都可在 **Text Encoder**、**Video VAE** 和 **Audio VA
 ### 两阶段接线
 
 1. **一采**。把 **Empty MiniMax H3 AV Latent** 接入 **Tela Ref2VA Sampler 🐑**，将起点设为 `empty latent`。示例用 `pika_6`、降噪 1.0，并用 **Tela Add LoRA 🐑** 接入 Pika。
-2. **二采**。将一采视频 `LATENT` 放大后接入 **Tela FL2VA Sampler 🐑**，将起点设为 `input latent`。示例用 Euler 3 步、降噪 0.2，并接入 TaoMate。一采音轨接到 **Keep Audio**，二采完成后与解码的视频一同保存。
+2. **二采**。将一采视频 `LATENT` 放大后接入 **Tela FL2VA Sampler 🐑**，将起点设为 `input latent`。示例用 Euler 3 步、降噪 0.2，并接入 TaoMate。将二采图像和一采音轨分别接入 **Create Video** 合成。
 
 ## 开发验证
 

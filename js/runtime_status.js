@@ -162,8 +162,12 @@ app.registerExtension({
         const onExecuted = nodeType.prototype.onExecuted;
         nodeType.prototype.onExecuted = function (output) {
             onExecuted?.apply(this, arguments);
-            if (Array.isArray(output?.text) && !this.telaRuntimeChecking) {
-                setState(this, "idle", "Runtime check result", output.text.join("\n"));
+            if (this.telaRuntimeChecking) return;
+            if (Array.isArray(output?.tela_runtime) && output.tela_runtime[0]) {
+                showResult(this, output.tela_runtime[0]);
+            } else if (Array.isArray(output?.text)) {
+                const status = output.text.join("\n");
+                showResult(this, { runtime_ready: status.startsWith("Runtime ready:"), status });
             }
         };
     },

@@ -39,10 +39,10 @@ Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `
 
 ## Connect references and LoRAs
 
-- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler. The `pika_6` preset fixes the step count at 6. Add the Pika LoRA through the same socket.
+- **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler (`branch`, `fold`, or `ref` mode). The `pika_6` preset fixes the step count at 6 and denoise at 1.0. Add the Pika LoRA through the same socket.
 - **Images**. FL2VA uses **First Frame** and **Last Frame** for the opening and closing frames. In Ref2VA, connect **Add Reference Picture** to reveal the next socket, up to **nine** images. Connected images are numbered from `<Picture 1>` onward.
 - **Video and audio**. Ref2VA accepts one guide through **Add Reference Video**, as either `VIDEO` or a VideoHelperSuite `IMAGE` frame batch. The sampler reads `VIDEO` metadata and converts the guide to 24 fps. `IMAGE` batches are interpreted at 24 fps, so set VideoHelperSuite's **force_rate** to 24 when loading other frame rates. Connect audio separately if needed. Pair **Add Reference Audio** with a picture or guide and refer to them as `<Video 1>` and `<Audio 1>`.
-- **Keep Audio**. Both FL2VA and Ref2VA use this socket for a fixed soundtrack during generation or refinement. With the socket unconnected, the sampler handles audio automatically, such as generating new audio from reference material or carrying through audio already in the input latent.
+- **Keep Audio**. In `empty latent` mode, both FL2VA and Ref2VA use this socket for a fixed soundtrack. Leave it unconnected for automatic audio handling. In `input latent` mode, both samplers ignore this socket.
 
 The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The bundled Tela v0.4.8 accepts one guide video and one independent audio clip per render.
 
@@ -50,7 +50,7 @@ The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists u
 
 The nodes use ComfyUI’s model folders and any extra folders defined in `extra_model_paths.yaml`.
 
-Both samplers let you select registered weights under **Text Encoder**, **Video VAE**, and **Audio VAE**. The `auto` defaults use the filenames below. The video VAE defaults to INT8 for generation and FP16 for reference encoding during refinement. A separate **VAE Decode** node uses the VAE connected to it.
+Both samplers let you select registered weights under **Text Encoder**, **Video VAE**, and **Audio VAE** using the recommended filenames below. Use the INT8 Video VAE for `empty latent` generation and the FP16 Video VAE whenever ComfyUI encodes references or decodes frames in `input latent` refinement. A separate **VAE Decode** node uses the VAE connected to it.
 
 | ComfyUI folder | File |
 | --- | --- |
@@ -70,7 +70,7 @@ Both samplers let you select registered weights under **Text Encoder**, **Video 
 ### Two-stage wiring
 
 1. **Stage 1.** Connect **Empty MiniMax H3 AV Latent** to **Tela Ref2VA Sampler 🐑** and select `empty latent`. The example uses `pika_6`, denoise 1.0, and an external Pika LoRA.
-2. **Stage 2.** Upscale the first video `LATENT` and connect it to **Tela FL2VA Sampler 🐑** with `input latent`. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. Connect Stage 1 audio to **Keep Audio** to carry it through to the saved video.
+2. **Stage 2.** Upscale the first video `LATENT` and connect it to **Tela FL2VA Sampler 🐑** with `input latent`. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. In **Create Video**, connect the Stage 2 images and the Stage 1 audio.
 
 ## Development checks
 

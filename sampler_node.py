@@ -15,7 +15,10 @@ from .nodes import (
     ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
 from .refine_node import refine_latent
-from .refine_request import sampling_profile, split_latents, video_geometry
+from .refine_request import (
+    align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
+    split_latents, video_geometry,
+)
 
 
 CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
@@ -23,19 +26,32 @@ SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
 
 
-def load_vae(selection, default_filename):
-    path = str(resolve_weight("vae", selection, default_filename))
-    weights, metadata = comfy.utils.load_torch_file(path, return_metadata=True)
-    vae = comfy.sd.VAE(sd=weights, metadata=metadata)
-    vae.throw_exception_if_invalid()
+def load_vae(selection, default_filename, cache=None):
+    resolved = resolve_weight("vae", selection, default_filename)
+    key = str(resolved)
+    if cache is not None and key in cache:
+        return cache[key]
+    try:
+        weights, metadata = comfy.utils.load_torch_file(key, return_metadata=True)
+        vae = comfy.sd.VAE(sd=weights, metadata=metadata)
+        vae.throw_exception_if_invalid()
+    except Exception as error:
+        if "int8" in resolved.name.lower() or "convrot" in resolved.name.lower():
+            raise ValueError(
+                f"ComfyUI cannot load quantized Tela Video VAE '{resolved.name}' directly. "
+                f"Select an FP16 H3 Video VAE (such as {CONDITION_VIDEO_VAE}) when refining or decoding latents."
+            ) from error
+        raise
+    if cache is not None:
+        cache[key] = vae
     return vae
 
 
-def sampler_outputs(latent, audio, video_vae, *, return_images, images=None):
+def sampler_outputs(latent, audio, video_vae, *, return_images, images=None, vae_cache=None):
     if not return_images:
         return io.NodeOutput(latent, audio)
     if images is None:
-        vae = load_vae(video_vae, CONDITION_VIDEO_VAE)
+        vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache)
         images = vae.decode(latent["samples"])
         if images.ndim == 5:
             images = images.flatten(0, 1)
@@ -43,7 +59,7 @@ def sampler_outputs(latent, audio, video_vae, *, return_images, images=None):
 
 
 def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, sound, *,
-                      text_encoder, video_vae, audio_vae):
+                      text_encoder, video_vae, audio_vae, vae_cache=None):
     from comfy_extras.nodes_minimax_h3 import MiniMaxH3ImageToVideo, MiniMaxH3ReferenceToVideo
 
     clip = comfy.sd.load_clip(
@@ -53,13 +69,13 @@ def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, soun
     )
     width, height, frames = geometry
     if mode == "FL2VA":
-        vae = load_vae(video_vae, CONDITION_VIDEO_VAE) if first is not None or last is not None else None
+        vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache) if first is not None or last is not None else None
         return MiniMaxH3ImageToVideo.execute(clip, vae, prompt, width, height, frames, first, last).args[0]
 
     components = guide.get_components() if guide is not None else None
     soundtrack = components.audio if components is not None and sound is None else None
-    vae = load_vae(video_vae, CONDITION_VIDEO_VAE) if pictures or components is not None else None
-    reference_vae = load_vae(audio_vae, AUDIO_VAE) if sound is not None or soundtrack is not None else None
+    vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache) if pictures or components is not None else None
+    reference_vae = load_vae(audio_vae, AUDIO_VAE, cache=vae_cache) if sound is not None or soundtrack is not None else None
     return MiniMaxH3ReferenceToVideo.execute(
         clip, prompt, width, height, frames, vae=vae, audio_vae=reference_vae,
         ref_images={f"ref_image_{i}": img for i, img in enumerate(pictures)},
@@ -126,7 +142,7 @@ def sampler_schema(node_id, display_name, model_type=None):
             TelaLoRAStack.Input("lora_stack", optional=True, tooltip="Connect zero or more chained Tela Add LoRA nodes."),
             *media,
             io.Audio.Input("source_audio", optional=True, display_name="Keep Audio",
-                           tooltip="Use this as the output soundtrack. Leave unconnected for automatic audio handling."),
+                           tooltip="Use this soundtrack with empty latent. Ignored with input latent."),
         ],
         outputs=outputs,
     )
@@ -178,13 +194,19 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
 
     video, audio_latent = split_latents(samples)
     geometry = video_geometry(video)
+    frames = geometry[2]
     return_images = not allow_auto_vae
+    vae_cache = {}
     if denoise == 0:
-        if return_images and source_audio is None and audio_latent is not None and torch.count_nonzero(audio_latent):
+        if start_from == "empty latent" and source_audio is not None:
+            out_audio = fit_audio_to_frames(source_audio, frames)
+        elif audio_latent is not None and audio_latent.shape[-1] and torch.count_nonzero(audio_latent):
             from comfy_extras.nodes_audio import vae_decode_audio
 
-            source_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE), {"samples": audio_latent})
-        return sampler_outputs({"samples": video}, source_audio, video_vae, return_images=return_images)
+            out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
+        else:
+            out_audio = silent_audio(frames)
+        return sampler_outputs({"samples": video}, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)
 
     if checkpoint == MISSING_CHECKPOINT:
         raise ValueError("Select a checkpoint for the Tela H3 sampler.")
@@ -217,14 +239,17 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 
-    from comfy_extras.nodes_audio import VAEEncodeAudio, vae_decode_audio
-
     positive = encode_conditions(model_type, geometry, prompt, first, last_frame, pictures,
                                  reference_video, reference_audio,
-                                 text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae)
-    if source_audio is not None:
-        audio_latent = VAEEncodeAudio.execute(load_vae(audio_vae, AUDIO_VAE), source_audio).args[0]["samples"]
-    elif audio_latent is not None and audio_latent.shape[-1]:
-        source_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE), {"samples": audio_latent})
+                                 text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
+                                 vae_cache=vae_cache)
+    if audio_latent is not None and audio_latent.shape[-1]:
+        from comfy_extras.nodes_audio import vae_decode_audio
+
+        audio_latent = align_audio_latent(audio_latent, frames)
+        out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
+    else:
+        out_audio = silent_audio(frames)
+    vae_cache.clear()
     refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift)
-    return sampler_outputs(refined, source_audio, video_vae, return_images=return_images)
+    return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)

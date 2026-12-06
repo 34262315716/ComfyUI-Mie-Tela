@@ -926,7 +926,7 @@
         "randomize",
         "auto",
         12,
-        "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. <Audio 1> supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
+        "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. The provided soundtrack supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
       ],
       "widgets_values_named": {
         "checkpoint": "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
@@ -941,7 +941,7 @@
         "control_after_generate": "randomize",
         "vram_budget": "auto",
         "video_shift": 12,
-        "prompt": "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. <Audio 1> supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
+        "prompt": "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. The provided soundtrack supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
       }
     },
     {

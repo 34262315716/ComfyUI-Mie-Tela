@@ -9,8 +9,8 @@ from comfy_api.latest import InputImpl, Types, io
 from PIL import Image
 
 from .backend import (
-    MAX_REFERENCE_IMAGES, LoRA, Weights, ensure_temp_root, find_executable, render_command, run_render,
-    validate_reference_inputs,
+    MAX_REFERENCE_IMAGES, LoRA, Weights, ensure_temp_root, find_executable,
+    prepare_vram_for_subprocess, render_command, run_render, validate_reference_inputs,
 )
 
 
@@ -43,7 +43,12 @@ def save_reference(tensor, path: Path) -> Path | None:
         return None
     if len(tensor) != 1:
         raise ValueError("Tela reference inputs accept one image each.")
-    pixels = (tensor[0].detach().cpu().clamp(0, 1) * 255).byte().numpy()
+    frame = tensor[0].detach().cpu()
+    if frame.ndim == 3 and frame.shape[-1] == 1:
+        frame = frame.repeat(1, 1, 3)
+    elif frame.ndim == 3 and frame.shape[-1] >= 3:
+        frame = frame[..., :3]
+    pixels = (frame.clamp(0, 1) * 255).byte().numpy()
     Image.fromarray(pixels).save(path)
     return path
 
@@ -85,8 +90,14 @@ def ref2va_inputs(*, accept_image_batches=False):
     ]
 
 
+def _reference_sort_key(item):
+    name = item[0]
+    suffix = name.rsplit("_", 1)[-1]
+    return (0, int(suffix)) if suffix.isdigit() else (1, name)
+
+
 def ordered_reference_pictures(reference_images):
-    return [image for _, image in sorted((reference_images or {}).items()) if image is not None]
+    return [image for _, image in sorted((reference_images or {}).items(), key=_reference_sort_key) if image is not None]
 
 
 def lora_names() -> list[str]:
@@ -104,7 +115,7 @@ class TelaAddLoRA(io.ComfyNode):
             inputs=[
                 io.Combo.Input("lora", options=lora_names()),
                 io.Float.Input("strength", default=1.0, min=-2.0, max=2.0, step=0.05),
-                io.Combo.Input("apply_mode", options=["branch", "fold"]),
+                io.Combo.Input("apply_mode", options=["branch", "fold", "ref"]),
                 TelaLoRAStack.Input("stack", optional=True),
             ],
             outputs=[TelaLoRAStack.Output("stack")],
@@ -113,7 +124,7 @@ class TelaAddLoRA(io.ComfyNode):
     @classmethod
     def execute(cls, lora, strength, apply_mode, stack=None):
         entries = tuple(stack or ())
-        if lora != "none":
+        if lora != "none" and strength:
             path = Path(folder_paths.get_full_path_or_raise("loras", lora)).resolve()
             entries += (LoRA(path, strength, apply_mode),)
         return io.NodeOutput(entries)
@@ -204,8 +215,6 @@ class TelaRender(io.ComfyNode):
             reference_images=pictures, reference_video=guide, reference_audio=sound,
             extra_loras=tuple(lora_stack or ()),
         )
-        model_management.throw_exception_if_processing_interrupted()
-        model_management.unload_all_models()
-        model_management.soft_empty_cache()
+        prepare_vram_for_subprocess(model_management)
         run_render(command, output, model_management.throw_exception_if_processing_interrupted)
         return io.NodeOutput(InputImpl.VideoFromFile(output))

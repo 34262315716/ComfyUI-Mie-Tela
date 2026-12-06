@@ -9,6 +9,7 @@ const MEDIA_LABELS = {
 };
 
 function presentReferences(node) {
+    const pictureSlots = [];
     for (const input of node.inputs ?? []) {
         if (input.name === "reference_images" && input.type === "COMFY_AUTOGROW_V3") {
             // ComfyUI keeps this group internally to manage the real IMAGE inputs.
@@ -17,13 +18,18 @@ function presentReferences(node) {
         }
         const picture = PICTURE_SOCKET.exec(input.name);
         if (picture) {
-            input.label = input.link == null ? "Add Reference Picture" : "Picture " + (Number(picture[1]) + 1);
+            pictureSlots.push({ input, index: Number(picture[1]) });
             continue;
         }
         const labels = MEDIA_LABELS[input.name];
         if (labels) {
             input.label = input.link == null ? labels.empty : labels.connected;
         }
+    }
+    pictureSlots.sort((a, b) => a.index - b.index);
+    let connectedIndex = 0;
+    for (const { input } of pictureSlots) {
+        input.label = input.link == null ? "Add Reference Picture" : "Picture " + (++connectedIndex);
     }
     node.setDirtyCanvas?.(true, true);
 }

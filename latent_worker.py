@@ -45,6 +45,35 @@ class Outputs(c.Structure):
     ]
 
 
+class ProgressPrefix(c.Structure):
+    _fields_ = [
+        ("stage", c.c_int), ("step", c.c_int), ("steps", c.c_int),
+        ("block", c.c_int), ("blocks", c.c_int),
+    ]
+
+
+PROGRESS_FN = c.CFUNCTYPE(None, c.c_void_p, c.POINTER(ProgressPrefix))
+
+
+def progress_units(stage: int, step: int, steps: int, block: int, blocks: int, fallback_steps: int) -> tuple[int, int]:
+    total_steps = max(1, steps or fallback_steps)
+    total = total_steps * 10 + 2
+    if stage <= 0:
+        return 0, total
+    if stage in (1, 2):
+        return 1, total
+    if stage == 3:
+        frac = min(1.0, max(0.0, block / max(1, blocks)))
+        return min(total - 1, 1 + int((max(0, step) + frac) * 10)), total
+    if stage == 4:
+        return min(total - 1, 1 + (max(0, step) + 1) * 10), total
+    if stage == 5:
+        return total - 1, total
+    if stage in (6, 7):
+        return total, total
+    return 0, total
+
+
 def video_shape(width, height, frames, latent_floats):
     if width < 32 or height < 32 or width % 32 or height % 32 or frames < 5 or (frames - 5) % 17:
         raise RuntimeError(f"Tela returned invalid video latent dimensions: {width}x{height}, {frames} frames")
@@ -94,6 +123,8 @@ def bind(library):
     library.h3_error.restype = c.c_char_p
     library.h3_render.argtypes = [c.c_void_p, c.POINTER(Inputs), c.POINTER(Outputs)]
     library.h3_render.restype = c.c_int
+    library.h3_set_progress.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
+    library.h3_set_progress.restype = None
     library.h3_close.argtypes = [c.c_void_p]
     library.h3_close.restype = None
 
@@ -136,21 +167,51 @@ def render(job, output):
         engine = library.h3_open(native_options, len(options))
         if not engine:
             raise RuntimeError(library.h3_error(None).decode("utf-8", errors="replace"))
+        callback_ref = None
+        progress_path = Path(job["progress_file"]) if job.get("progress_file") else None
+        if progress_path is not None:
+            fallback_steps = max(1, len(job.get("knots", "1,0").split(",")) - 1)
+            last_pair = [-1, -1]
+
+            def _on_progress(_ctx, event_ptr):
+                if not event_ptr:
+                    return
+                ev = event_ptr.contents
+                value, total = progress_units(ev.stage, ev.step, ev.steps, ev.block, ev.blocks, fallback_steps)
+                if value == last_pair[0] and total == last_pair[1]:
+                    return
+                last_pair[:] = [value, total]
+                try:
+                    progress_path.write_text(json.dumps({"value": value, "max": total}), encoding="utf-8")
+                except OSError:
+                    pass
+
+            callback_ref = PROGRESS_FN(_on_progress)
+            library.h3_set_progress(engine, c.cast(callback_ref, c.c_void_p), None)
         try:
             result = Outputs()
             if library.h3_render(engine, c.byref(inputs), c.byref(result)):
                 raise RuntimeError(library.h3_error(engine).decode("utf-8", errors="replace"))
             shape = video_shape(result.width, result.height, result.frame_count, result.latent_floats)
-            if not result.latent or not result.frames or not result.audio or result.audio_samples < 1:
+            silent_mode = job.get("audio_mode") == "none"
+            if not result.latent or not result.frames or (not silent_mode and (not result.audio or result.audio_samples < 1)):
                 raise RuntimeError("Tela produced an incomplete video latent, preview or audio.")
             latent = np.ctypeslib.as_array(result.latent, shape=(result.latent_floats,)).reshape(shape)
-            audio = np.ctypeslib.as_array(result.audio, shape=(result.audio_samples * 2,)).reshape(-1, 2)
-            data = dict(latent=latent, audio=audio, audio_rate=result.audio_rate)
+            if result.audio and result.audio_samples > 0:
+                audio = np.ctypeslib.as_array(result.audio, shape=(result.audio_samples * 2,)).reshape(-1, 2)
+                audio_rate = result.audio_rate
+            else:
+                steps = max(1, (result.frame_count * 5) // 3)
+                audio = np.zeros((steps * 800, 2), dtype=np.float32)
+                audio_rate = 32000
+            data = dict(latent=latent, audio=audio, audio_rate=audio_rate)
             if job.get("preview", True):
                 frames_shape = (result.frame_count, result.height, result.width, 3)
                 data["frames"] = np.ctypeslib.as_array(result.frames, shape=(int(np.prod(frames_shape)),)).reshape(frames_shape)
             np.savez(output, **data)
         finally:
+            if callback_ref is not None:
+                library.h3_set_progress(engine, None, None)
             library.h3_close(engine)
 
 

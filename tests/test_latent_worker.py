@@ -43,6 +43,16 @@ class TelaLatentTest(unittest.TestCase):
         self.assertIn("shift=6/3", latent_worker.generation_options(job))
         self.assertIn("audio=forced", latent_worker.generation_options(job))
 
+    def test_progress_units_monotonically_advance_across_stages(self):
+        enc = latent_worker.progress_units(0, 0, 6, 0, 50, 6)
+        mid = latent_worker.progress_units(3, 2, 6, 25, 50, 6)
+        step_done = latent_worker.progress_units(4, 2, 6, 50, 50, 6)
+        done = latent_worker.progress_units(7, 6, 6, 50, 50, 6)
+        self.assertEqual(enc[1], done[1])
+        self.assertLess(enc[0], mid[0])
+        self.assertLess(mid[0], step_done[0])
+        self.assertEqual(done[0], done[1])
+
 
 if __name__ == "__main__":
     unittest.main()

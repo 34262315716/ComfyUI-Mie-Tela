@@ -18,6 +18,11 @@ class ReferenceFrameRateTest(unittest.TestCase):
     def test_low_fps_guide_repeats_frames(self):
         self.assertEqual(backend.reference_frame_indices(2, 12.0), [0, 0, 1, 1])
 
+    def test_guide_requires_at_least_five_resampled_frames(self):
+        with self.assertRaisesRegex(ValueError, "5"):
+            backend.validate_guide_frames(1)
+        backend.validate_guide_frames(5)
+
 
 class TempDirectoryTest(unittest.TestCase):
     def test_missing_comfy_temp_directory_is_created(self):
@@ -142,6 +147,56 @@ class RenderCommandTest(unittest.TestCase):
             self.command(frames=72)
         with self.assertRaisesRegex(ValueError, "32"):
             self.command(width=513)
+
+
+class OutputProcessTest(unittest.TestCase):
+    def test_progress_file_reports_updates_during_process_execution(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            output = root / "result.bin"
+            progress = root / "progress.json"
+            script = (
+                "import json, pathlib, sys, time; "
+                "pathlib.Path(sys.argv[1]).write_text(json.dumps({'value': 2, 'max': 6})); "
+                "time.sleep(0.35); "
+                "pathlib.Path(sys.argv[2]).write_bytes(b'ok')"
+            )
+            backend.run_output_process(
+                [sys.executable, "-c", script, str(progress), str(output)],
+                output,
+                lambda: None,
+                "a test output",
+                progress_file=progress,
+                on_progress=lambda value, total: seen.append((value, total)),
+            )
+            self.assertIn((2, 6), seen)
+            self.assertTrue(output.with_suffix(".log").is_file())
+
+    def test_successful_process_retains_log_and_forwards_tela_summary_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            output = root / "result.bin"
+            script = (
+                "import pathlib, sys; "
+                "print('dit_stream resident=22/50 streamed=28'); "
+                "print('stages prompt_ms=10.0 sample_ms=50.0'); "
+                "print('[tela:perf:warn] text_evictions=1'); "
+                "print('unrelated verbose line'); "
+                "pathlib.Path(sys.argv[1]).write_bytes(b'ok')"
+            )
+            with self.assertLogs(backend.logger, level="INFO") as captured:
+                backend.run_output_process(
+                    [sys.executable, "-c", script, str(output)],
+                    output,
+                    lambda: None,
+                    "a test output",
+                )
+            self.assertTrue(output.with_suffix(".log").is_file())
+            joined = "\n".join(captured.output)
+            self.assertIn("dit_stream resident=22/50", joined)
+            self.assertIn("WARNING:backend:[Mie-Tela] [tela:perf:warn] text_evictions=1", joined)
+            self.assertNotIn("unrelated verbose line", joined)
 
 
 if __name__ == "__main__":

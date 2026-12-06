@@ -1,0 +1,14 @@
+[project]
+name = "comfyui-mie-tela"
+version = "0.4.8"
+description = "Run MiniMax H3 FL2VA, Ref2VA, and two-stage video generation with the Sfumato Tela runtime in ComfyUI."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[project.urls]
+Repository = "https://github.com/MieMieeeee/ComfyUI-Mie-Tela"
+
+[tool.comfy]
+PublisherId = "miemieeeee"
+DisplayName = "ComfyUI-Mie-Tela"

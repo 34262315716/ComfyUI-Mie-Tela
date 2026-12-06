@@ -1,10 +1,53 @@
 """Pack ComfyUI's H3 conditioning and latents for Tela's DiT replay input."""
 import torch
+import torch.nn.functional as F
 
 
 VIDEO_SHIFT = 12.0
 AUDIO_SHIFT = 3.0
+H3_FPS = 24
+H3_AUDIO_LATENT_HZ = 40
+DEFAULT_AUDIO_RATE = 32000
 SEGMENT_KINDS = ("text", "cond", "cond_audio", "ref_img", "ref_audio", "audio", "video")
+
+
+def h3_audio_steps(frames: int) -> int:
+    if frames < 1:
+        raise ValueError("H3 video frame count must be positive.")
+    return max(1, (frames * 5) // 3)
+
+
+def silent_audio(frames: int, sample_rate: int = DEFAULT_AUDIO_RATE) -> dict:
+    steps = h3_audio_steps(frames)
+    samples = max(1, round(steps * sample_rate / H3_AUDIO_LATENT_HZ))
+    return {"waveform": torch.zeros((1, 2, samples), dtype=torch.float32), "sample_rate": sample_rate}
+
+
+def fit_audio_to_frames(audio: dict, frames: int) -> dict:
+    waveform = audio["waveform"]
+    sample_rate = int(audio["sample_rate"])
+    if waveform.ndim != 3 or waveform.shape[0] != 1 or waveform.shape[1] not in (1, 2) or sample_rate <= 0:
+        raise ValueError("Tela takes one mono or stereo audio clip with a positive sample rate.")
+    steps = h3_audio_steps(frames)
+    target = max(1, round(steps * sample_rate / H3_AUDIO_LATENT_HZ))
+    current = waveform.shape[-1]
+    if current > target:
+        fitted = waveform[..., :target].contiguous()
+    elif current < target:
+        fitted = F.pad(waveform, (0, target - current))
+    else:
+        fitted = waveform
+    return {"waveform": fitted, "sample_rate": sample_rate}
+
+
+def align_audio_latent(audio_latent: torch.Tensor, frames: int) -> torch.Tensor:
+    target = h3_audio_steps(frames)
+    current = audio_latent.shape[-1]
+    if current > target:
+        return audio_latent[..., :target].contiguous()
+    if current < target:
+        return F.pad(audio_latent, (0, target - current))
+    return audio_latent
 
 
 def video_geometry(video):
@@ -37,8 +80,8 @@ def simple_refine_sigmas(steps, denoise, video_shift=VIDEO_SHIFT):
     return torch.cat((sigmas, torch.zeros(1)))
 
 
-def make_start(clean, sigma, seed):
-    rng = torch.Generator("cpu").manual_seed(seed)
+def make_start(clean, sigma, seed, *, generator=None):
+    rng = generator if generator is not None else torch.Generator("cpu").manual_seed(seed)
     noise = torch.randn(clean.shape, generator=rng, dtype=torch.float32)
     return torch.lerp(clean, noise, sigma), noise
 
@@ -58,11 +101,12 @@ def split_latents(samples):
 
 
 def condition_rows(latents, pack, width, strength, seed):
+    rng = torch.Generator("cpu").manual_seed(seed)
     rows = []
     for item in latents:
         row = pack(item.detach().to(device="cpu", dtype=torch.float32))
         if strength < 1.0:
-            row = make_start(row, 1.0 - strength, seed)[0]
+            row = make_start(row, 1.0 - strength, seed, generator=rng)[0]
         rows.append(row)
     return torch.cat(rows) if rows else torch.empty((0, width))
 
@@ -87,8 +131,18 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
     keyframes = metadata.get("minimax_keyframes") or []
     text_rows = text.shape[1]
     layout = PackedLayout(text_rows, t, h, w, audio_clean.shape[-1], keyframes=keyframes, refs=refs)
-    visual_latents = [item["latent"] for item in (*keyframes, *refs) if item.get("latent") is not None]
-    audio_latents = [item["audio_latent"] for item in (*keyframes, *refs) if item.get("audio_latent") is not None]
+
+    visual_iters = {
+        "cond": iter(item["latent"] for item in keyframes if item.get("latent") is not None),
+        "ref_img": iter(item["latent"] for item in refs if item.get("latent") is not None),
+    }
+    audio_iters = {
+        "cond_audio": iter(item["audio_latent"] for item in keyframes if item.get("audio_latent") is not None),
+        "ref_audio": iter(item["audio_latent"] for item in refs if item.get("audio_latent") is not None),
+    }
+    visual_latents = [next(visual_iters[kind]) for _, _, kind in layout.segments if kind in visual_iters]
+    audio_latents = [next(audio_iters[kind]) for _, _, kind in layout.segments if kind in audio_iters]
+
     grids = {
         "cond": iter((item["latent"].shape[2], h // 2, w // 2)
                      for item in keyframes if item.get("latent") is not None),
@@ -110,8 +164,8 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
     request = dict(
         segments=torch.tensor(segments, dtype=torch.int32), positions=layout.position_ids,
         tags=tags, text=text[0].detach().to(device="cpu", dtype=torch.bfloat16),
-        cond_video=condition_rows(visual_latents, patchify_video, 96, visual_aug, seed),
-        cond_audio=condition_rows(audio_latents, pack_audio, 32, audio_aug, (seed + 1) % (1 << 64)),
+        cond_video=condition_rows(visual_latents, patchify_video, 96, visual_aug, (seed + 3) % (1 << 64)),
+        cond_audio=condition_rows(audio_latents, pack_audio, 32, audio_aug, (seed + 4) % (1 << 64)),
         visual_aug=torch.tensor(visual_aug), audio_aug=torch.tensor(audio_aug),
         video=start, clean_video=clean, noise_video=noise, mask_video=torch.empty(0),
         video_t=torch.tensor(t, dtype=torch.int32), video_h=torch.tensor(h, dtype=torch.int32),

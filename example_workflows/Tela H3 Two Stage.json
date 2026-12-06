@@ -574,7 +574,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            10,
+            22,
             24
           ]
         },
@@ -1387,7 +1387,7 @@
           "shape": 7,
           "type": "AUDIO",
           "pos": null,
-          "link": 10
+          "link": null
         }
       ],
       "outputs": [
@@ -1421,9 +1421,7 @@
           "type": "AUDIO",
           "pos": null,
           "slot_index": null,
-          "links": [
-            22
-          ]
+          "links": null
         },
         {
           "color_off": null,
@@ -2098,7 +2096,7 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "Before queueing, upload or select your two reference pictures in the Load Image nodes.\n运行前请在两个加载图像节点里换成自己的参考图。"
+        "Before queueing, select your two reference pictures. Create Video combines Stage 2 images with Stage 1 audio.\n运行前请在两个加载图像节点里换成自己的参考图。Create Video 合成二采图像与一采音轨。"
       ]
     }
   ],
@@ -2134,14 +2132,6 @@
       19,
       10,
       "MIE_TELA_LORA_STACK"
-    ],
-    [
-      10,
-      4,
-      1,
-      19,
-      13,
-      "AUDIO"
     ],
     [
       2,
@@ -2209,7 +2199,7 @@
     ],
     [
       22,
-      19,
+      4,
       1,
       21,
       2,

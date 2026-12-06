@@ -1,0 +1,164 @@
+import pathlib
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+import torch
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tests"))
+from _comfy_stubs import load_plugin_module
+
+sampler_node = load_plugin_module("sampler_node")
+latent_node = load_plugin_module("latent_node")
+refine_node = load_plugin_module("refine_node")
+
+
+class SamplerNodeTest(unittest.TestCase):
+    def test_load_vae_caches_instances_and_explains_int8_convrot_failure(self):
+        fake_vae = Mock()
+        fake_vae.throw_exception_if_invalid = Mock()
+        cache = {}
+        with patch.object(sampler_node, "resolve_weight", return_value=pathlib.Path("F:/vae/minimax_h3_video_vae_fp16.safetensors")), \
+             patch.object(sampler_node.comfy.utils, "load_torch_file", return_value=({}, {}), create=True) as load_fn, \
+             patch.object(sampler_node.comfy.sd, "VAE", return_value=fake_vae, create=True):
+            first = sampler_node.load_vae("fp16.safetensors", "default.safetensors", cache=cache)
+            second = sampler_node.load_vae("fp16.safetensors", "default.safetensors", cache=cache)
+            self.assertIs(first, second)
+            load_fn.assert_called_once()
+
+        with patch.object(sampler_node, "resolve_weight", return_value=pathlib.Path("F:/vae/minimax_h3_video_vae_int8_convrot.safetensors")), \
+             patch.object(sampler_node.comfy.utils, "load_torch_file", side_effect=RuntimeError("unsupported quant"), create=True):
+            with self.assertRaisesRegex(ValueError, "FP16 H3 Video VAE"):
+                sampler_node.load_vae("int8.safetensors", "default.safetensors")
+
+    def test_two_submissions_latent_only_then_images_connected_returns_real_frames(self):
+        # Simulate ComfyUI's input-signature cache across two runs:
+        # Run 1 only reads video_latent (slot 0); Run 2 wires images (slot 2) without changing sampler inputs.
+        cache = {}
+        empty_latent = {"samples": torch.zeros((1, 24, 12, 32, 20))}
+        expected_frames = torch.full((39, 512, 320, 3), 0.5, dtype=torch.float32)
+        expected_audio = {"waveform": torch.zeros((1, 2, 52000)), "sample_rate": 32000}
+
+        def run_with_comfy_cache(cache_key, run_fn):
+            if cache_key not in cache:
+                cache[cache_key] = run_fn()
+            return cache[cache_key]
+
+        with patch.object(sampler_node, "generate_latent", return_value=(
+            {"samples": torch.ones((1, 24, 12, 32, 20))}, expected_audio, expected_frames,
+        )) as gen_mock:
+            key = ("FL2VA", "empty latent", "ckpt.safetensors", "hello", "euler", 6, 1.0, 66)
+            # Submission 1: user only consumes slot 0 (video_latent).
+            first_out = run_with_comfy_cache(key, lambda: sampler_node.TelaFL2VASampler.execute(
+                samples=empty_latent, start_from="empty latent", checkpoint="ckpt.safetensors",
+                prompt="hello", sampler="euler", steps=6, denoise=1.0, seed=66, vram_budget="auto",
+                text_encoder="enc.safetensors", video_vae="minimax_h3_video_vae_int8_convrot.safetensors",
+                audio_vae="aud.safetensors",
+            ))
+            _ = first_out.args[0]
+
+            # Submission 2: user connects slot 2 (images) to SaveVideo / PreviewImage with identical inputs (cache hit).
+            second_out = run_with_comfy_cache(key, lambda: self.fail("Expected ComfyUI cache hit on identical inputs"))
+            gen_mock.assert_called_once()
+            self.assertEqual(gen_mock.call_args.kwargs["preview"], True)
+            self.assertEqual(tuple(second_out.args[2].shape), (39, 512, 320, 3))
+
+    def test_input_latent_ignores_keep_audio_for_both_samplers(self):
+        populated = {"samples": torch.ones((1, 24, 17, 20, 32))}
+        keep_audio = {"waveform": torch.ones((1, 2, 90000)), "sample_rate": 32000}
+        fake_vae = Mock()
+        fake_vae.decode.return_value = torch.ones((56, 2, 2, 3))
+
+        fake_audio_nodes = types.ModuleType("comfy_extras.nodes_audio")
+        fake_audio_nodes.VAEEncodeAudio = types.SimpleNamespace(
+            execute=Mock(return_value=types.SimpleNamespace(args=({"samples": torch.ones((1, 32, 2, 94))},)))
+        )
+        fake_audio_nodes.vae_decode_audio = Mock()
+
+        for model_type in ("FL2VA", "Ref2VA"):
+            for denoise in (0.0, 0.2):
+                with (
+                    self.subTest(model_type=model_type, denoise=denoise),
+                    patch.dict(sys.modules, {"comfy_extras": types.ModuleType("comfy_extras"),
+                                             "comfy_extras.nodes_audio": fake_audio_nodes}),
+                    patch.object(sampler_node, "encode_conditions", return_value=[("cond", {})]),
+                    patch.object(sampler_node, "load_vae", return_value=fake_vae),
+                    patch.object(sampler_node, "refine_latent", return_value=populated) as refine_mock,
+                ):
+                    out = sampler_node.sample_h3(
+                        samples=populated, start_from="input latent", model_type=model_type,
+                        checkpoint="ckpt.safetensors", prompt="refine", sampler="euler",
+                        steps=3, denoise=denoise, seed=77, vram_budget="auto",
+                        source_audio=keep_audio, text_encoder="enc.safetensors",
+                        video_vae="minimax_h3_video_vae_fp16.safetensors", audio_vae="aud.safetensors",
+                    )
+                    self.assertEqual(torch.count_nonzero(out.args[1]["waveform"]).item(), 0)
+                    if denoise:
+                        self.assertIsNone(refine_mock.call_args.args[1])
+                    else:
+                        refine_mock.assert_not_called()
+        fake_audio_nodes.VAEEncodeAudio.execute.assert_not_called()
+
+    def test_latent_and_refine_nodes_retain_logs_while_deleting_large_tensors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            fake_exe = root / "runtime" / "bin" / "tela.exe"
+            fake_exe.parent.mkdir(parents=True)
+            fake_exe.write_bytes(b"exe")
+            (fake_exe.parent / ("h3.dll" if latent_node.os.name == "nt" else "libh3.so")).write_bytes(b"dll")
+            tok = root / "runtime" / "assets" / "qwen2-tokenizer"
+            tok.mkdir(parents=True)
+            (tok / "vocab.json").write_text("{}", encoding="utf-8")
+            temp_dir = root / "temp"
+
+            def fake_latent_process(_cmd, output, *_args, **_kwargs):
+                output.with_suffix(".log").write_text("stages sample_ms=12.3\n", encoding="utf-8")
+                np.savez(
+                    output,
+                    latent=np.zeros((24, 12, 32, 20), dtype=np.float32),
+                    audio=np.zeros((52000, 2), dtype=np.float32),
+                    audio_rate=np.int64(32000),
+                    frames=np.zeros((39, 512, 320, 3), dtype=np.uint8),
+                )
+
+            with patch.object(latent_node, "find_executable", return_value=fake_exe), \
+                 patch.object(latent_node.folder_paths, "get_temp_directory", return_value=str(temp_dir)), \
+                 patch.object(latent_node.folder_paths, "get_full_path_or_raise", return_value=str(fake_exe)), \
+                 patch.object(latent_node, "resolve_weight", return_value=fake_exe), \
+                 patch.object(latent_node, "run_output_process", side_effect=fake_latent_process):
+                latent_node.generate_latent(
+                    "ckpt.safetensors", "prompt", (320, 512, 39), 1, "auto", "euler", "1,0", (),
+                    [], None, None, preview=True,
+                )
+            logs = list(temp_dir.rglob("tela.log"))
+            npz_files = list(temp_dir.rglob("*.npz"))
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(npz_files, [])
+
+            def fake_refine_process(_cmd, output, *_args, **_kwargs):
+                output.with_suffix(".log").write_text("stages sample_ms=5.0\n", encoding="utf-8")
+                output.write_bytes(b"safetensors")
+
+            with patch.object(refine_node, "find_executable", return_value=fake_exe), \
+                 patch.object(refine_node.folder_paths, "get_temp_directory", return_value=str(temp_dir)), \
+                 patch.object(refine_node.folder_paths, "get_full_path_or_raise", return_value=str(fake_exe)), \
+                 patch.object(refine_node, "build_request", return_value={}), \
+                 patch.object(refine_node, "save_file", side_effect=lambda _d, p: pathlib.Path(p).write_bytes(b"req")), \
+                 patch.object(refine_node, "run_output_process", side_effect=fake_refine_process), \
+                 patch.object(refine_node, "load_file", return_value={"video": torch.zeros((24, 12, 32, 20))}):
+                refine_node.refine_latent(
+                    torch.zeros((1, 24, 12, 32, 20)), None, [], "ckpt.safetensors", (), "euler", torch.tensor([0.2, 0.0]), 1, "auto",
+                )
+            refine_logs = list(temp_dir.rglob("refined.log"))
+            st_files = list(temp_dir.rglob("*.safetensors"))
+            self.assertEqual(len(refine_logs), 1)
+            self.assertEqual(st_files, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

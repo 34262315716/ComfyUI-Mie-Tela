@@ -86,3 +86,27 @@ class RuntimeInstallTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "archive entry"):
                 install.install_runtime(path, self.release(data))
             self.assertEqual(list(path.iterdir()), [])
+
+    def test_incomplete_existing_destination_is_replaced_cleanly(self):
+        data = self.bundle()
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(data)):
+            path = pathlib.Path(folder)
+            release = self.release(data)
+            broken = path / f"tela-{release['version']}" / "bin"
+            broken.mkdir(parents=True)
+            (broken / "orphan.dll").write_bytes(b"leftover")
+            target = install.install_runtime(path, release)
+            self.assertTrue(install.is_complete(target))
+            self.assertFalse((target / "bin" / "orphan.dll").exists())
+
+    def test_downloaded_archive_is_cached_after_successful_verification(self):
+        data = self.bundle()
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(data)):
+            path = pathlib.Path(folder)
+            release = self.release(data)
+            install.install_runtime(path, release)
+            self.assertTrue((path / release["name"]).is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

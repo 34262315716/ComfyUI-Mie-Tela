@@ -4,6 +4,7 @@ import hashlib
 import json
 import platform
 from pathlib import Path, PurePosixPath
+import shutil
 import stat
 import sys
 from tempfile import TemporaryDirectory
@@ -73,6 +74,7 @@ def install_runtime(runtime_root, release, *, offline_archive=None):
     with TemporaryDirectory(prefix="install-", dir=runtime_root) as scratch:
         work = Path(scratch)
         cached = runtime_root / release["name"]
+        downloaded = False
         if offline_archive is not None and offline_archive.is_file():
             archive = offline_archive
             if not matches_checksum(archive, release["sha256"]):
@@ -86,12 +88,22 @@ def install_runtime(runtime_root, release, *, offline_archive=None):
             download_archive(release["url"], archive)
             if not matches_checksum(archive, release["sha256"]):
                 raise RuntimeError("Tela archive SHA-256 does not match the official release.")
+            downloaded = True
 
         staged = work / "runtime"
         print("[Mie-Tela] SHA-256 verified. Extracting Tela runtime.", flush=True)
         extract_archive(archive, staged)
         if not is_complete(staged):
             raise RuntimeError("The verified Tela ZIP is missing required runtime or tokenizer files.")
+
+        if downloaded:
+            archive.replace(cached)
+
+        if destination.exists() and not is_complete(destination):
+            if destination.is_dir() and not destination.is_symlink():
+                shutil.rmtree(destination)
+            else:
+                destination.unlink()
 
         try:
             staged.rename(destination)
