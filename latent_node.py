@@ -86,7 +86,7 @@ def video_at_h3_fps(components):
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
-                    vae_tileshare=False):
+                    vae_tileshare=False, force_single_pass=False):
     executable = find_executable()
     library = executable.with_name("h3.dll" if os.name == "nt" else "libh3.so")
     tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
@@ -136,15 +136,17 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "prompt": prompt, "width": width, "height": height, "frames": frames,
             "seed": seed, "vram_budget": vram_budget, "preview": preview,
             "vae_tileshare": vae_tileshare,
+            "force_single_pass": force_single_pass,
             "progress_file": str(progress_file),
             **media,
         }), encoding="utf-8")
         worker = Path(__file__).resolve().with_name("latent_worker.py")
         prepare_vram_for_subprocess(model_management)
         try:
+            description = "a native H3 latent with Force Single Pass enabled" if force_single_pass else "a native H3 latent"
             run_output_process(
                 [sys.executable, str(worker), str(config), str(output)],
-                output, model_management.throw_exception_if_processing_interrupted, "a native H3 latent",
+                output, model_management.throw_exception_if_processing_interrupted, description,
                 progress_file=progress_file, on_progress=make_comfy_progress_callback(),
             )
             with np.load(output, allow_pickle=False) as data:

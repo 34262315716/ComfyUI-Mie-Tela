@@ -20,14 +20,16 @@ refine_node = load_plugin_module("refine_node")
 
 
 class SamplerNodeTest(unittest.TestCase):
-    def test_tileshare_is_an_optional_widget_appended_to_current_samplers(self):
+    def test_advanced_widgets_are_optional_and_keep_their_order(self):
         for node in (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler):
             with self.subTest(node=node.__name__):
                 schema = node.define_schema()
-                self.assertEqual([port["id"] for port in schema.inputs[-2:]], ["source_audio", "vae_tileshare"])
-                self.assertTrue(schema.inputs[-1]["optional"])
-                self.assertTrue(schema.inputs[-1]["socketless"])
-                self.assertIs(schema.inputs[-1]["default"], False)
+                self.assertEqual([port["id"] for port in schema.inputs[-3:]],
+                                 ["source_audio", "vae_tileshare", "force_single_pass"])
+                for port in schema.inputs[-2:]:
+                    self.assertTrue(port["optional"])
+                    self.assertTrue(port["socketless"])
+                    self.assertIs(port["default"], False)
                 self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images"])
         legacy = sampler_node.TelaH3Sampler.define_schema()
         self.assertEqual(legacy.inputs[-1]["id"], "source_audio")
@@ -84,6 +86,8 @@ class SamplerNodeTest(unittest.TestCase):
             self.assertEqual(tuple(second_out.args[2].shape), (39, 512, 320, 3))
             sampler_node.TelaFL2VASampler.execute(**inputs, vae_tileshare=True)
             self.assertIs(gen_mock.call_args.kwargs["vae_tileshare"], True)
+            sampler_node.TelaFL2VASampler.execute(**inputs, force_single_pass=True)
+            self.assertIs(gen_mock.call_args.kwargs["force_single_pass"], True)
 
     def test_input_latent_ignores_keep_audio_for_both_samplers(self):
         populated = {"samples": torch.ones((1, 24, 17, 20, 32))}
@@ -136,6 +140,7 @@ class SamplerNodeTest(unittest.TestCase):
             def fake_latent_process(cmd, output, *_args, **_kwargs):
                 job = json.loads(pathlib.Path(cmd[2]).read_text(encoding="utf-8"))
                 self.assertIs(job["vae_tileshare"], True)
+                self.assertIs(job["force_single_pass"], True)
                 output.with_suffix(".log").write_text("stages sample_ms=12.3\n", encoding="utf-8")
                 np.savez(
                     output,
@@ -152,7 +157,7 @@ class SamplerNodeTest(unittest.TestCase):
                  patch.object(latent_node, "run_output_process", side_effect=fake_latent_process):
                 latent_node.generate_latent(
                     "ckpt.safetensors", "prompt", (320, 512, 39), 1, "auto", "euler", "1,0", (),
-                    [], None, None, preview=True, vae_tileshare=True,
+                    [], None, None, preview=True, vae_tileshare=True, force_single_pass=True,
                 )
             logs = list(temp_dir.rglob("tela.log"))
             npz_files = list(temp_dir.rglob("*.npz"))

@@ -141,6 +141,11 @@ def sampler_schema(node_id, display_name, model_type=None):
             optional=True, socketless=True, advanced=True,
             tooltip="Use Tela's INT8 TileShare video decoder in empty latent mode. Tile boundaries may be visible.",
         ))
+        inputs.append(io.Boolean.Input(
+            "force_single_pass", display_name="Force Single Pass", default=False,
+            optional=True, socketless=True, advanced=True,
+            tooltip="Sample the full clip as one window in empty latent mode. If VRAM is insufficient, raise the budget or use a shorter or smaller clip.",
+        ))
         outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
 
     return io.Schema(
@@ -188,7 +193,8 @@ class TelaH3Sampler(io.ComfyNode):
 def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, steps, denoise, seed,
               vram_budget, lora_stack=None, reference_image=None, last_frame=None, reference_images=None,
               reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0,
-              text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False):
+              text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False,
+              force_single_pass=False):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -242,7 +248,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
             text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images,
-            vae_tileshare=vae_tileshare,
+            vae_tileshare=vae_tileshare, force_single_pass=force_single_pass,
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 

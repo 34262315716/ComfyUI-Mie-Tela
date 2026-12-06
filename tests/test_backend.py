@@ -34,6 +34,28 @@ class TempDirectoryTest(unittest.TestCase):
             self.assertEqual(backend.ensure_temp_root(root), root)
 
 
+class TelaSummaryTest(unittest.TestCase):
+    def test_window_plan_prompt_and_warning_survive_long_worker_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "tela.log"
+            log.write_text(
+                "render_settings sampling=auto frames=243 budget=6gb\n"
+                "context_window mode=auto W=22 (73f) windows=5 rope=local blend=pin\n"
+                "tela: context windowing enabled (single-pass estimate exceeds budget)\n"
+                "context_window_prompts windows=5 ms=130.0\n"
+                + "unrelated diagnostic line\n" * 1000
+                + "window_step window=5/5 step=6/6\nrender · render · 10.1 s\n",
+                encoding="utf-8",
+            )
+            with self.assertLogs(backend.logger, level="DEBUG") as records:
+                backend._emit_tela_summary(log)
+            content = "\n".join(records.output)
+            for line in ("render_settings", "context_window mode", "context_window_prompts", "window_step", "render ·"):
+                self.assertIn(line, content)
+            self.assertIn("WARNING", next(line for line in records.output if "context windowing enabled" in line))
+            self.assertNotIn("unrelated diagnostic", content)
+
+
 class RuntimeProbeTest(unittest.TestCase):
     @patch.object(backend.subprocess, "run")
     def test_accepts_cuda_and_abi_when_cli_model_scan_fails(self, run):

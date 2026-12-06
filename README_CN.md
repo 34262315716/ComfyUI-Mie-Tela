@@ -39,6 +39,8 @@
 
 **INT8 TileShare** 是 Tela 在 `empty latent` 模式下的高级视频 VAE 解码选项，默认关闭。开启后会改变相邻图块的处理方式，画面中可能出现块间接缝。
 
+**Force Single Pass（强制不分段）** 默认关闭。在 `empty latent` 模式下开启后，Tela 会沿用所选显存预算，在一个窗口内采样整段视频。如果遇到显存不足，可以提高预算、降低分辨率或帧数，或者关闭此选项恢复自动分窗。控制台会显示分窗原因、窗口配置和逐窗提示词编码情况。
+
 ## 连接多个 LoRA 和参考素材
 
 - **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。用 `pika_6` 时接入对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。

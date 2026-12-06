@@ -16,7 +16,10 @@ logger = logging.getLogger(__name__)
 H3_FPS = 24
 MAX_REFERENCE_IMAGES = 9
 MIN_GUIDE_FRAMES = 5
-TELA_SUMMARY_PREFIXES = ("dit_load ", "dit_stream ", "stages ", "render ·", "[tela:perf]")
+TELA_SUMMARY_PREFIXES = (
+    "render_settings ", "context_window ", "context_window_prompts ",
+    "dit_load ", "dit_stream ", "stages ", "decode video_vae:", "render ·", "[tela:perf]",
+)
 
 
 def validate_guide_frames(frame_count: int) -> None:
@@ -266,27 +269,25 @@ def run_output_process(
             if process.poll() is None:
                 _terminate_process_tree(process)
 
+    _emit_tela_summary(log_path)
     if process.returncode or not output.is_file() or not output.stat().st_size:
         with log_path.open("rb") as log:
             log.seek(max(0, log_path.stat().st_size - 8192))
             tail = log.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Tela did not produce {description} (exit {process.returncode}). Log: {log_path}\n{tail}")
-    _emit_tela_summary(log_path)
 
 
 def _emit_tela_summary(log_path: Path) -> None:
-    if not log_path.is_file():
-        return
     try:
-        with log_path.open("rb") as log:
-            log.seek(max(0, log_path.stat().st_size - 16384))
-            tail = log.read().decode("utf-8", errors="replace")
+        with log_path.open(encoding="utf-8", errors="replace") as log:
+            for raw_line in log:
+                line = raw_line.strip()
+                if line.startswith(("[tela:perf:warn]", "tela: context windowing enabled")):
+                    logger.warning("[Mie-Tela] %s", line)
+                elif line.startswith(TELA_SUMMARY_PREFIXES):
+                    logger.info("[Mie-Tela] %s", line)
+                elif line.startswith("window_step "):
+                    logger.debug("[Mie-Tela] %s", line)
     except OSError:
         return
-    for raw_line in tail.splitlines():
-        line = raw_line.strip()
-        if line.startswith("[tela:perf:warn]"):
-            logger.warning("[Mie-Tela] %s", line)
-        elif line.startswith(TELA_SUMMARY_PREFIXES):
-            logger.info("[Mie-Tela] %s", line)
     logger.debug("[Mie-Tela] Process log retained at %s", log_path)

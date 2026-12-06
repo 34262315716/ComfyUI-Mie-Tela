@@ -5,6 +5,7 @@ import ctypes as c
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 
@@ -74,6 +75,38 @@ def progress_units(stage: int, step: int, steps: int, block: int, blocks: int, f
     return 0, total
 
 
+class RenderProgress:
+    def __init__(self, steps: int, log_path: Path):
+        self.steps = steps
+        self.log_path = log_path
+        self.windowed = False
+
+    def update(self, stage: int, step: int, steps: int, block: int, blocks: int) -> tuple[int, int] | None:
+        if stage == 2:  # Tela logs the plan before emitting SAMPLE_START.
+            self.steps = steps or self.steps
+            try:
+                with self.log_path.open(encoding="utf-8", errors="replace") as log:
+                    for line in log:
+                        if not line.startswith("context_window "):
+                            continue
+                        plan = re.search(r"\bwindows=(\d+)\b.*\bblend=(pin|average)\b", line)
+                        if plan:
+                            self.windowed = int(plan[1]) > 1
+                            if plan[2] == "pin":
+                                self.steps *= int(plan[1])
+                        break
+            except OSError:
+                pass
+        elif stage == 3 and self.windowed:
+            return None
+        elif stage == 4 and steps > self.steps:
+            self.windowed = True
+            self.steps = steps
+
+        # Before SAMPLE_START the total is tentative. Keep its progress at zero.
+        return progress_units(stage if stage >= 2 else 0, step, self.steps, block, blocks, self.steps)
+
+
 def video_shape(width, height, frames, latent_floats):
     if width < 32 or height < 32 or width % 32 or height % 32 or frames < 5 or (frames - 5) % 17:
         raise RuntimeError(f"Tela returned invalid video latent dimensions: {width}x{height}, {frames} frames")
@@ -101,6 +134,8 @@ def generation_options(job):
     ]
     if job.get("vae_tileshare"):
         options.append("quant=vae-video-dec=int8:tile")
+    if job.get("force_single_pass"):
+        options.append(f"window-frames={job['frames']}")
     for key in ("first_frame", "last_frame"):
         if job.get(key):
             options.append(f"{key.replace('_', '-')}={job[key]}")
@@ -135,6 +170,9 @@ def render(job, output):
     import numpy as np
     from PIL import Image
 
+    sampling = "single-pass" if job.get("force_single_pass") else "auto"
+    print(f"render_settings sampling={sampling} frames={job['frames']} "
+          f"size={job['width']}x{job['height']} budget={job['vram_budget']}", file=sys.stderr, flush=True)
     path = Path(job["library"])
     dll_search = os.add_dll_directory(str(path.parent)) if os.name == "nt" else nullcontext()
     with dll_search:
@@ -173,16 +211,19 @@ def render(job, output):
         progress_path = Path(job["progress_file"]) if job.get("progress_file") else None
         if progress_path is not None:
             fallback_steps = max(1, len(job.get("knots", "1,0").split(",")) - 1)
-            last_pair = [-1, -1]
+            progress = RenderProgress(fallback_steps, Path(output).with_suffix(".log"))
+            last_pair = None
 
             def _on_progress(_ctx, event_ptr):
+                nonlocal last_pair
                 if not event_ptr:
                     return
                 ev = event_ptr.contents
-                value, total = progress_units(ev.stage, ev.step, ev.steps, ev.block, ev.blocks, fallback_steps)
-                if value == last_pair[0] and total == last_pair[1]:
+                pair = progress.update(ev.stage, ev.step, ev.steps, ev.block, ev.blocks)
+                if pair is None or pair == last_pair:
                     return
-                last_pair[:] = [value, total]
+                last_pair = pair
+                value, total = pair
                 try:
                     progress_path.write_text(json.dumps({"value": value, "max": total}), encoding="utf-8")
                 except OSError:
