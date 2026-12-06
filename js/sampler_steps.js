@@ -1,6 +1,12 @@
 import { app } from "../../scripts/app.js";
 
 const SAMPLERS = new Set(["MieTelaFL2VASampler", "MieTelaRef2VASampler"]);
+const TELA_WEIGHT_NODES = new Set([
+    ...SAMPLERS, "MieTelaH3Sampler", "MieTelaPikaLatent", "MieTelaRefineLatent",
+    "MieTelaRender", "MieTelaAddLoRA",
+]);
+const TELA_WEIGHTS = new Set(["checkpoint", "text_encoder", "video_vae", "audio_vae", "lora"]);
+const canonicalPath = (value) => value.replaceAll(String.fromCharCode(92), "/");
 const LEGACY_CONTROLS = [
     "start_from", "video_shift", "checkpoint", "prompt", "sampler", "steps", "denoise", "seed",
     "control_after_generate", "vram_budget",
@@ -17,6 +23,24 @@ const WEIGHT_PLACEHOLDERS = {
 
 app.registerExtension({
     name: "Mie.TelaSamplerSteps",
+    afterConfigureGraph() {
+        const nodes = app.graph?._nodes ?? [];
+        if (!nodes.some((node) => TELA_WEIGHT_NODES.has(node.type))) return;
+
+        for (const node of nodes) {
+            const isTela = TELA_WEIGHT_NODES.has(node.type);
+            if (!isTela && node.type !== "LatentUpscaleModelLoader") continue;
+            for (const widget of node.widgets ?? []) {
+                if (isTela ? !TELA_WEIGHTS.has(widget.name) : widget.name !== "model_name") continue;
+                const options = widget.options?.values;
+                const value = widget.value;
+                if (typeof value !== "string" || !Array.isArray(options) || options.includes(value)) continue;
+                const wanted = canonicalPath(value);
+                const matches = options.filter((option) => typeof option === "string" && canonicalPath(option) === wanted);
+                if (matches.length === 1) widget.value = matches[0];
+            }
+        }
+    },
     beforeConfigureGraph(graphData) {
         for (const node of graphData.nodes ?? []) {
             if (!SAMPLERS.has(node.type) || !Array.isArray(node.widgets_values)) continue;

@@ -7,7 +7,9 @@ from comfy import model_management
 from comfy_api.latest import io
 from safetensors.torch import load_file, save_file
 
-from .backend import LoRA, ensure_temp_root, find_executable, prepare_vram_for_subprocess, run_output_process
+from .backend import (
+    LoRA, ensure_temp_root, find_executable, prepare_vram_for_subprocess, run_output_process, tela_subprocess_env,
+)
 from .nodes import MISSING_CHECKPOINT, checkpoint_names, lora_names
 from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
 
@@ -68,7 +70,7 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
         save_file(build_request(video, audio, positive, sigmas, seed, sampler, video_shift), request_path)
         prepare_vram_for_subprocess(model_management)
         run_output_process(command, output, model_management.throw_exception_if_processing_interrupted,
-                           "a refined H3 latent")
+                           "a refined H3 latent", env=tela_subprocess_env(executable))
         refined = load_file(output)["video"].unsqueeze(0)
         if refined.shape != video.shape:
             raise RuntimeError(f"Tela returned latent shape {tuple(refined.shape)}, expected {tuple(video.shape)}.")

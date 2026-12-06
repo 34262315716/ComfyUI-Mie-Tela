@@ -13,7 +13,7 @@ from comfy_api.latest import io
 
 from .backend import (
     H3_FPS, LoRA, ensure_temp_root, find_executable, find_h3_library, make_comfy_progress_callback,
-    prepare_vram_for_subprocess, reference_frame_indices, run_output_process,
+    prepare_vram_for_subprocess, reference_frame_indices, run_output_process, runtime_root, tela_subprocess_env,
     validate_guide_frames, validate_reference_inputs,
 )
 from .latent_worker import PIKA_KNOTS
@@ -88,7 +88,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     vae_tileshare=False, force_single_pass=False):
     executable = find_executable()
     library = find_h3_library(executable)
-    tokenizer = executable.parent.parent / "assets" / "qwen2-tokenizer"
+    tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
     if not (tokenizer / "vocab.json").is_file():
         raise FileNotFoundError("Tela latent generation requires the bundled tokenizer.")
 
@@ -147,6 +147,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                 [sys.executable, str(worker), str(config), str(output)],
                 output, model_management.throw_exception_if_processing_interrupted, description,
                 progress_file=progress_file, on_progress=make_comfy_progress_callback(),
+                env=tela_subprocess_env(executable, library=library),
             )
             with np.load(output, allow_pickle=False) as data:
                 latent = {"samples": torch.from_numpy(data["latent"]).unsqueeze(0)}

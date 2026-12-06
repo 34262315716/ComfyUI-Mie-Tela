@@ -17,7 +17,7 @@ import install
 
 
 class RuntimeInstallTest(unittest.TestCase):
-    def linux_bundle(self, extra=None):
+    def linux_bundle(self, *extras):
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as archive:
             for name in install.REQUIRED_LINUX_FILES:
@@ -25,7 +25,7 @@ class RuntimeInstallTest(unittest.TestCase):
                 entry.mode = 0o755 if name == "bin/tela" else 0o644
                 entry.size = 7
                 archive.addfile(entry, io.BytesIO(b"fixture"))
-            if extra:
+            for extra in extras:
                 archive.addfile(extra)
         return data.getvalue()
 
@@ -54,6 +54,40 @@ class RuntimeInstallTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Invalid Tela archive entry"):
                 install.extract_archive(archive, root / "runtime")
             self.assertFalse((root / "outside").exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "requires real Linux symlinks")
+    def test_linux_tar_extracts_relative_symlink_chains_out_of_order(self):
+        links = []
+        for name, destination in (
+            ("bin/tela-library.so", "../lib/libtela.so"),
+            ("lib/libtela.so", "libtela.so.2"),
+            ("lib/libtela.so.2", "libh3.so"),
+        ):
+            entry = tarfile.TarInfo(name)
+            entry.type, entry.linkname = tarfile.SYMTYPE, destination
+            links.append(entry)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root / "tela-linux-x86_64.tar.gz"
+            archive.write_bytes(self.linux_bundle(*links))
+            target = root / "runtime"
+            install.extract_archive(archive, target)
+            link = target / links[0].name
+            self.assertEqual(link.readlink().as_posix(), links[0].linkname)
+            self.assertEqual(link.read_bytes(), b"fixture")
+
+    def test_linux_tar_rejects_outside_and_circular_symlinks(self):
+        for destination in ("../../outside.so", "libalias.so"):
+            with self.subTest(destination=destination), tempfile.TemporaryDirectory() as folder:
+                root = pathlib.Path(folder)
+                entry = tarfile.TarInfo("lib/libalias.so")
+                entry.type, entry.linkname = tarfile.SYMTYPE, destination
+                archive = root / "tela-linux-x86_64.tar.gz"
+                archive.write_bytes(self.linux_bundle(entry))
+                target = root / "runtime"
+                with self.assertRaisesRegex(RuntimeError, "Invalid Tela archive entry"):
+                    install.extract_archive(archive, target)
+                self.assertFalse((target / entry.name).is_symlink())
 
     def bundle(self, extra=None):
         data = io.BytesIO()

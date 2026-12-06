@@ -1,3 +1,4 @@
+import os
 import pathlib
 import sys
 import tempfile
@@ -58,6 +59,26 @@ class TelaSummaryTest(unittest.TestCase):
 
 
 class RuntimeProbeTest(unittest.TestCase):
+    def test_linux_probe_prioritizes_tela_libraries_for_child_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            library = root / "lib" / "libh3.so"
+            library.parent.mkdir()
+            library.touch()
+            executable = root / "bin" / "tela"
+            inherited = "/opt/conda/lib"
+            with (
+                patch.object(sys, "platform", "linux"),
+                patch.dict(os.environ, {"LD_LIBRARY_PATH": inherited}),
+                patch.object(backend.subprocess, "run", return_value=Mock(
+                    stdout='{"abi_version":2,"gpu":{"ok":true}}'
+                )) as run,
+            ):
+                backend.probe_tela_runtime(executable)
+                loader_path = run.call_args.kwargs["env"]["LD_LIBRARY_PATH"]
+                self.assertEqual(loader_path, f"{library.parent}:{inherited}")
+                self.assertEqual(os.environ["LD_LIBRARY_PATH"], inherited)
+
     @patch.object(backend.subprocess, "run")
     def test_accepts_cuda_and_abi_when_cli_model_scan_fails(self, run):
         run.return_value = Mock(returncode=1, stdout='{"ok":false,"abi_version":2,"gpu":{"ok":true,"name":"Test GPU"}}')

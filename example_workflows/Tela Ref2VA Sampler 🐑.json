@@ -924,7 +924,7 @@
         1,
         316,
         "randomize",
-        "auto",
+        "12gb",
         12,
         "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. The provided soundtrack supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
       ],
@@ -939,7 +939,7 @@
         "denoise": 1,
         "seed": 316,
         "control_after_generate": "randomize",
-        "vram_budget": "auto",
+        "vram_budget": "12gb",
         "video_shift": 12,
         "prompt": "subject_definitions: <Picture 1> defines the woman and her face, long copper hair and features. <Picture 2> defines the blue dress. <Video 1> guides the motion and timing. The provided soundtrack supplies the dialogue and voice.\n\nA warm historic studio portrait. She wears the blue gown, looks at the camera, raises her hand in a small wave, and speaks naturally with the provided soundtrack. Match the motion timing while preserving the reference person and outfit."
       }

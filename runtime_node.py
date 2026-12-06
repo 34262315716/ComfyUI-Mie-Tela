@@ -11,8 +11,9 @@ from aiohttp import web
 from comfy_api.latest import io
 from server import PromptServer
 
-from .backend import find_executable, find_h3_library, probe_tela_runtime
+from .backend import find_executable, find_h3_library, probe_tela_runtime, runtime_root
 from .install import REQUIRED_LINUX_FILES, REQUIRED_WINDOWS_FILES, load_runtime_release, runtime_directory
+from .nodes import normalize_prompt_model_paths
 
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ COMMON_RUNTIME_ASSETS = (
 
 
 def _verify_runtime_files(executable: Path, managed_root: Path | None) -> None:
-    runtime = executable.parent.parent
+    runtime = runtime_root(executable)
     find_h3_library(executable)
     required = COMMON_RUNTIME_ASSETS
     if managed_root is not None and runtime.resolve() == managed_root.resolve():
@@ -127,6 +128,7 @@ def register_routes(server_instance=None):
     if key in _registered_servers:
         return False
     instance.routes.post("/mie/tela/check-runtime")(check_runtime_endpoint)
+    instance.add_on_prompt_handler(normalize_prompt_model_paths)
     _registered_servers.add(key)
     return True
 

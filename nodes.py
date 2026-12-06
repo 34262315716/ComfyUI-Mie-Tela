@@ -20,6 +20,51 @@ VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
 AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
 TelaLoRAStack = io.Custom("MIE_TELA_LORA_STACK")
 
+SAMPLER_MODEL_FIELDS = {
+    "checkpoint": "diffusion_models", "text_encoder": "text_encoders",
+    "video_vae": "vae", "audio_vae": "vae",
+}
+TELA_MODEL_FIELDS = {
+    "MieTelaFL2VASampler": SAMPLER_MODEL_FIELDS,
+    "MieTelaRef2VASampler": SAMPLER_MODEL_FIELDS,
+    "MieTelaH3Sampler": SAMPLER_MODEL_FIELDS,
+    "MieTelaPikaLatent": SAMPLER_MODEL_FIELDS,
+    "MieTelaRefineLatent": {"checkpoint": "diffusion_models", "lora": "loras"},
+    "MieTelaRender": {**SAMPLER_MODEL_FIELDS, "lora": "loras"},
+    "MieTelaAddLoRA": {"lora": "loras"},
+}
+
+
+def normalize_prompt_model_paths(data):
+    prompt = data.get("prompt")
+    if not isinstance(prompt, dict):
+        return data
+    nodes = [node for node in prompt.values() if isinstance(node, dict)]
+    if not any(node.get("class_type") in TELA_MODEL_FIELDS for node in nodes):
+        return data
+
+    names = {}
+    for node in nodes:
+        node_type = node.get("class_type")
+        fields = ({"model_name": "latent_upscale_models"} if node_type == "LatentUpscaleModelLoader"
+                  else TELA_MODEL_FIELDS.get(node_type, {}))
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+        for name, category in fields.items():
+            value = inputs.get(name)
+            if not isinstance(value, str) or not ("/" in value or chr(92) in value):
+                continue
+            if category not in names:
+                names[category] = folder_paths.get_filename_list(category)
+            options = names[category]
+            if value not in options:
+                canonical = value.replace(chr(92), "/")
+                matches = [option for option in options if option.replace(chr(92), "/") == canonical]
+                if len(matches) == 1:
+                    inputs[name] = matches[0]
+    return data
+
 
 def find_weight(category: str, filename: str) -> Path:
     for candidate in folder_paths.get_filename_list(category):

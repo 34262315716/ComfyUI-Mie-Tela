@@ -1,6 +1,8 @@
 import importlib.util
+import ntpath
 import os
 import pathlib
+import posixpath
 import sys
 import tempfile
 import types
@@ -44,10 +46,11 @@ class RuntimeNodeTest(unittest.TestCase):
     def test_register_routes_is_idempotent(self):
         runtime_node = load_plugin_module("runtime_node")
         post = Mock(side_effect=lambda _path: (lambda fn: fn))
-        fake_server = types.SimpleNamespace(routes=types.SimpleNamespace(post=post))
+        fake_server = types.SimpleNamespace(routes=types.SimpleNamespace(post=post), add_on_prompt_handler=Mock())
         runtime_node.register_routes(fake_server)
         runtime_node.register_routes(fake_server)
         post.assert_called_once_with("/mie/tela/check-runtime")
+        fake_server.add_on_prompt_handler.assert_called_once_with(runtime_node.normalize_prompt_model_paths)
 
     def test_linux_runtime_check_requires_bundled_tokenizer(self):
         runtime_node = load_plugin_module("runtime_node")
@@ -96,6 +99,56 @@ class RuntimeNodeTest(unittest.TestCase):
             self.assertEqual(output.args, (True, "Runtime ready"))
             self.assertEqual(output.ui["tela_runtime"], (sample,))
             self.assertEqual(output.ui["text"], ("Runtime ready",))
+
+
+    def test_flat_linux_runtime_uses_assets_beside_executable(self):
+        runtime_node = load_plugin_module("runtime_node")
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder) / "tela-runtime"
+            for name in ("tela", "libh3.so", *runtime_node.COMMON_RUNTIME_ASSETS):
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.touch()
+            with patch.object(runtime_node.sys, "platform", "linux"):
+                runtime_node._verify_runtime_files(root / "tela", managed_root=None)
+
+    def test_prompt_names_match_installed_paths_in_both_directions(self):
+        nodes = load_plugin_module("nodes")
+        categories = {
+            "diffusion_models": "MiniMax-H3/model.safetensors",
+            "loras": "MiniMax-H3/adapter.safetensors",
+            "latent_upscale_models": "H3/upscale.safetensors",
+        }
+        for host_path, saved_path in ((posixpath, ntpath), (ntpath, posixpath)):
+            with self.subTest(host=host_path.__name__), patch.object(
+                nodes.folder_paths, "get_filename_list",
+                side_effect=lambda key: [host_path.normpath(categories[key])],
+            ):
+                graph = {
+                    "1": {"class_type": "MieTelaFL2VASampler", "inputs": {
+                        "checkpoint": saved_path.normpath(categories["diffusion_models"]),
+                    }},
+                    "2": {"class_type": "MieTelaAddLoRA", "inputs": {"lora": saved_path.normpath(categories["loras"])}},
+                    "3": {"class_type": "LatentUpscaleModelLoader", "inputs": {
+                        "model_name": saved_path.normpath(categories["latent_upscale_models"]),
+                    }},
+                    "4": {"class_type": "MieTelaAddLoRA", "inputs": {"lora": "Different/adapter.safetensors"}},
+                }
+                data = {"prompt": graph}
+                self.assertIs(nodes.normalize_prompt_model_paths(data), data)
+                self.assertEqual(graph["1"]["inputs"]["checkpoint"], host_path.normpath(categories["diffusion_models"]))
+                self.assertEqual(graph["2"]["inputs"]["lora"], host_path.normpath(categories["loras"]))
+                self.assertEqual(graph["3"]["inputs"]["model_name"], host_path.normpath(categories["latent_upscale_models"]))
+                self.assertEqual(graph["4"]["inputs"]["lora"], "Different/adapter.safetensors")
+
+    def test_unrelated_prompt_does_not_rewrite_native_loader(self):
+        nodes = load_plugin_module("nodes")
+        model_name = ntpath.join("H3", "upscale.safetensors")
+        loader = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": model_name}}
+        with patch.object(nodes.folder_paths, "get_filename_list") as list_models:
+            nodes.normalize_prompt_model_paths({"prompt": {"1": loader}})
+        list_models.assert_not_called()
+        self.assertEqual(loader["inputs"]["model_name"], model_name)
 
 
 if __name__ == "__main__":

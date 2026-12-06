@@ -4,6 +4,7 @@ import hashlib
 import json
 import platform
 from pathlib import Path, PurePosixPath
+import posixpath
 import shutil
 import stat
 import sys
@@ -77,15 +78,36 @@ def validate_archive_path(name):
         raise RuntimeError(f"Invalid Tela archive entry: {name}")
 
 
+def extract_tar_links(members, destination):
+    pending = {}
+    for entry in members:
+        if not entry.issym():
+            continue
+        link = entry.linkname
+        if not link or posixpath.isabs(link) or chr(92) in link or ":" in link:
+            raise RuntimeError(f"Invalid Tela archive entry: {entry.name}")
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(entry.name), link))
+        validate_archive_path(resolved)
+        pending[entry.name] = (link, destination / resolved)
+
+    while pending:
+        ready = [name for name, (_, target) in pending.items() if target.is_file()]
+        if not ready:
+            raise RuntimeError(f"Invalid Tela archive entry: {next(iter(pending))} has a missing or circular link")
+        for name in ready:
+            link, _ = pending.pop(name)
+            path = destination / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(link)
+
+
 def extract_archive(archive, destination):
     if archive.name.endswith(".tar.gz"):
         with tarfile.open(archive, "r:gz") as source:
             members = source.getmembers()
             for entry in members:
                 validate_archive_path(entry.name)
-                if entry.issym():
-                    validate_archive_path(entry.linkname)
-                elif not (entry.isfile() or entry.isdir()):
+                if not (entry.issym() or entry.isfile() or entry.isdir()):
                     raise RuntimeError(f"Invalid Tela archive entry: {entry.name}")
             for entry in members:
                 if entry.issym():
@@ -98,13 +120,7 @@ def extract_archive(archive, destination):
                     with source.extractfile(entry) as incoming, target.open("wb") as outgoing:
                         shutil.copyfileobj(incoming, outgoing)
                     target.chmod(0o755 if entry.mode & 0o111 else 0o644)
-            for entry in members:
-                if entry.issym():
-                    target = destination / entry.name
-                    if not (target.parent / entry.linkname).is_file():
-                        raise RuntimeError(f"Invalid Tela archive entry: {entry.name}")
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.symlink_to(entry.linkname)
+            extract_tar_links(members, destination)
         return
     with zipfile.ZipFile(archive) as source:
         for entry in source.infolist():

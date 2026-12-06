@@ -73,7 +73,7 @@ function showResult(node, result) {
         panel.download.hidden = false;
         panel.official.href = official;
         panel.instruction.textContent = "Place " + archive
-            + " in this folder on the ComfyUI server. Run install.py with ComfyUI's Python.";
+            + " in this folder on the ComfyUI server, then restart ComfyUI.";
         panel.folder.textContent = directory;
     }
     node.setSize([node.size[0], node.computeSize()[1]]);

@@ -94,7 +94,7 @@ def find_executable() -> Path:
             raise FileNotFoundError(f"TELA_EXECUTABLE points to a missing file: {executable}")
         return executable
 
-    name = "tela.exe" if os.name == "nt" else "tela"
+    name = "tela.exe" if sys.platform == "win32" else "tela"
     root = Path(__file__).resolve().parent
     release = load_runtime_release(root)
     if release is not None:
@@ -115,12 +115,21 @@ def find_executable() -> Path:
     )
 
 
+def runtime_root(executable: Path) -> Path:
+    adjacent = executable.parent
+    if (adjacent / "assets").is_dir():
+        return adjacent
+    if adjacent.name.lower() != "bin" and executable.with_name("libh3.so").is_file():
+        return adjacent
+    return adjacent.parent
+
+
 def find_h3_library(executable: Path) -> Path:
     if sys.platform == "win32":
         candidates = (executable.with_name("h3.dll"),)
     else:
         candidates = (
-            executable.parent.parent / "lib" / "libh3.so",
+            runtime_root(executable) / "lib" / "libh3.so",
             executable.with_name("libh3.so"),
         )
     for path in candidates:
@@ -130,11 +139,26 @@ def find_h3_library(executable: Path) -> Path:
     raise FileNotFoundError(f"Tela's H3 library was not found. Checked: {locations}")
 
 
+def tela_subprocess_env(executable: Path, *, library: Path | None = None):
+    if sys.platform != "linux":
+        return None
+    if library is None:
+        try:
+            library = find_h3_library(executable)
+        except FileNotFoundError:
+            return None
+    directory = str(library.parent)
+    inherited = os.environ.get("LD_LIBRARY_PATH", "")
+    paths = [item for item in inherited.split(":") if item and item != directory]
+    return {**os.environ, "LD_LIBRARY_PATH": ":".join([directory, *paths])}
+
+
 def probe_tela_runtime(executable: Path):
     try:
         result = subprocess.run(
             [str(executable), "doctor", "--json"],
             capture_output=True, encoding="utf-8", errors="replace", timeout=20,
+            env=tela_subprocess_env(executable),
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except subprocess.TimeoutExpired as error:
@@ -227,7 +251,8 @@ def run_render(command, output: Path, check_interrupted) -> None:
     for executable in ("ffmpeg", "ffprobe"):
         if shutil.which(executable) is None:
             raise FileNotFoundError(f"{executable} is missing from the ComfyUI process PATH.")
-    run_output_process(command, output, check_interrupted, "an MP4")
+    run_output_process(command, output, check_interrupted, "an MP4",
+                       env=tela_subprocess_env(Path(command[0])))
 
 
 def _terminate_process_tree(process: subprocess.Popen) -> None:
@@ -263,7 +288,7 @@ def _read_progress(progress_file: Path | None, last_reported, on_progress):
 
 def run_output_process(
     command, output: Path, check_interrupted, description: str,
-    *, progress_file: Path | None = None, on_progress=None,
+    *, progress_file: Path | None = None, on_progress=None, env=None,
 ) -> None:
     log_path = output.with_suffix(".log")
     check_interrupted()
@@ -272,7 +297,7 @@ def run_output_process(
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            **popen_kwargs,
+            env=env, **popen_kwargs,
         )
         try:
             while process.poll() is None:
