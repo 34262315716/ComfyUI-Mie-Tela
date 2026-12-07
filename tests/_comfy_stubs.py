@@ -49,6 +49,7 @@ def install_comfy_stubs():
     comfy.sd = types.ModuleType("comfy.sd")
     comfy.sd.CLIPType = types.SimpleNamespace(MINIMAX="minimax")
     comfy.utils = types.ModuleType("comfy.utils")
+    comfy.samplers = types.SimpleNamespace(SCHEDULER_NAMES=["simple", "karras"])
     sys.modules.setdefault("comfy", comfy)
     sys.modules.setdefault("comfy.model_management", model_management)
     sys.modules.setdefault("comfy.sd", comfy.sd)
@@ -124,6 +125,8 @@ def install_comfy_stubs():
         Video=_Port,
         Audio=_Port,
         Latent=_Port,
+        Sampler=_Port,
+        Sigmas=_Port,
         Conditioning=_Port,
         MultiType=_Port,
         Autogrow=_Autogrow,

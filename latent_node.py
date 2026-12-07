@@ -84,7 +84,7 @@ def video_at_h3_fps(components):
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
-                    vae_tileshare=False, force_single_pass=False):
+                    vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False):
     executable = find_executable()
     library = find_h3_library(executable)
     tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
@@ -128,7 +128,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "text_encoder": str(resolve_weight("text_encoders", text_encoder, ENCODER)),
             "video_vae": str(resolve_weight("vae", video_vae, VIDEO_VAE)),
             "audio_vae": str(resolve_weight("vae", audio_vae, AUDIO_VAE)),
-            "sampler": sampler, "knots": knots, "loras": [lora.argument() for lora in loras],
+            "sampler": sampler, "knots": knots, "explicit_schedule": explicit_schedule,
+            "loras": [lora.argument() for lora in loras],
             "shift": f"{video_shift:g}/3", "audio_mode": audio_mode,
             "first_frame": first_frame.name if first_frame else None,
             "last_frame": last_frame.name if last_frame else None,
@@ -137,6 +138,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "seed": seed, "vram_budget": vram_budget, "preview": preview,
             "vae_tileshare": vae_tileshare,
             "force_single_pass": force_single_pass,
+            "spark": spark,
             "progress_file": str(progress_file),
             **media,
         }), encoding="utf-8")

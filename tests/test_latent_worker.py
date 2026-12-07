@@ -111,6 +111,26 @@ class TelaLatentTest(unittest.TestCase):
         self.assertIn("shift=6/3", latent_worker.generation_options(job))
         self.assertIn("audio=forced", latent_worker.generation_options(job))
 
+    def test_attention_changes_only_explicitly_requested_native_options(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", vram_budget="auto", sampler="euler", knots="1,0", loras=[])
+        for abi in (2, 4):
+            default = latent_worker.generation_options(job, abi)
+            self.assertEqual(latent_worker.generation_options(dict(job, spark=None), abi), default)
+            for mode in ("on", "off"):
+                selected = latent_worker.generation_options(dict(job, spark=mode), abi)
+                self.assertEqual(selected, [*default, f"spark={mode}"])
+
+    def test_explicit_schedule_omits_steps_that_override_knots_in_tela(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", vram_budget="auto", sampler="piflow", knots="1,0.8,0.4,0", loras=[])
+        for abi in (2, 4):
+            legacy = latent_worker.generation_options(job, abi)
+            explicit = latent_worker.generation_options(dict(job, explicit_schedule=True), abi)
+            self.assertIn("steps=3", legacy)
+            self.assertIn("knots=1,0.8,0.4,0", explicit)
+            self.assertEqual(explicit, [option for option in legacy if option != "steps=3"])
+
     def test_progress_units_monotonically_advance_across_stages(self):
         enc = latent_worker.progress_units(0, 0, 6, 0, 50, 6)
         mid = latent_worker.progress_units(3, 2, 6, 25, 50, 6)

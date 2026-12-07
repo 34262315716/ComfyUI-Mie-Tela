@@ -53,7 +53,8 @@ class TelaRefineLatent(TelaRuntimeNode):
         return io.NodeOutput(refine_latent(video, audio, positive, checkpoint, loras, "euler", sigmas, seed, vram_budget))
 
 
-def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift=VIDEO_SHIFT):
+def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget,
+                  video_shift=VIDEO_SHIFT, *, spark=None):
     executable = find_executable()
     checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
     work = allocate_comfy_task_directory("mie-tela-refine-")
@@ -64,6 +65,8 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
         "--checkpoint", str(checkpoint_path), "--audio", "none", "--preview", "off",
         "--vram-budget", vram_budget, "--lora", "none",
     ]
+    if spark is not None:
+        command.extend(("--spark", spark))
     for lora in loras:
         command.extend(("--lora", lora.argument()))
 

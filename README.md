@@ -6,6 +6,36 @@
 
 ComfyUI-Mie-Tela brings the [Sfumato Tela](https://github.com/sfumato-ai/tela) sampler into ComfyUI for MiniMax H3. Select your model and connect prompts and media in the graph, then use the sampler’s separate video latent, frame, and audio outputs.
 
+## Attention in two-stage workflows
+
+The advanced **Attention** control is available on both Tela samplers, for generation and latent refinement. `default` leaves the choice to Tela. With an explicit checkpoint, Tela v0.5.1 uses dense attention by default. `dense` explicitly disables Spark-H3, and `spark` enables it where the runtime can use it. Short sequences can still run with dense attention. [Tela CLI reference](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L714-L715)
+
+**Two-stage speed test.** Windows V9, RTX 5080, Tela v0.5.1 and an 8 GB Tela budget. The same Ref2VA workflow generated 107 frames at 24 fps, then upscaled the 864 × 480 latent to 1152 × 640. Stage 1 used Pika Ref2VA with `pika_6`. Stage 2 used TaoMate with Euler, 3 steps and 0.2 denoise. Both stages used the attention mode shown. The table averages two seed pairs, with the run order reversed for the second pair.
+
+| Attention | Stage 1 DiT | Stage 2 DiT | Full workflow |
+| --- | ---: | ---: | ---: |
+| `dense` | 29.3 s | 28.0 s | 118.0 s |
+| `spark` | 28.4 s | 23.1 s | 102.3 s |
+
+Spark saved **15.7 seconds on average, about 13% end to end**. Stage 2 showed the larger DiT improvement. Stage 1 timings varied across the two pairs.
+
+## Sampling settings
+
+FL2VA and Ref2VA let you choose the sampler and scheduler independently for generation and latent refinement. Existing workflows keep their saved settings when the new controls are left at their defaults.
+
+| Sampler | Good starting point | Trade-off |
+| --- | --- | --- |
+| `euler` | Base H3 generation or partial refinement. The TaoMate example uses 3 steps and 0.2 denoise in the second pass. | Most flexible starting point. Base generation generally takes more steps than a matching acceleration adapter. |
+| `lcm` | An adapter that calls for LCM. | Use the step count and sigmas recommended for the adapter. |
+| `pika_6` | The matching Pika FL2VA or Ref2VA LoRA. | Fixed LCM preset with 6 steps and 1.0 denoise. |
+| `piflow` | Supported for pi-H3 adapters. | [Tela pi-H3 example](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L450-L465) |
+
+### Custom scheduler and connections
+
+- **Scheduler** is in the sampler’s advanced controls. Start with `default` for a matching acceleration adapter. Choose a ComfyUI scheduler such as `simple`, `karras`, or `exponential` to try another schedule without loading a second model.
+- **Sigmas** accepts **Manual Sigmas** or any compatible ComfyUI `SIGMAS` output. The input overrides **Scheduler**, **Steps**, and **Denoise**. Use a strictly decreasing sequence in `[0, 1]` that ends at `0`.
+- **Sampler Override** accepts **KSamplerSelect** set to `euler` or `lcm`. Select `piflow` directly in the Tela node for pi-H3.
+
 ## What you can do
 
 - **Generate with FL2VA or Ref2VA.** Use FL2VA for text-to-video, with an optional first frame, last frame, or both. Use Ref2VA with reference images or a guide video, plus optional reference audio.

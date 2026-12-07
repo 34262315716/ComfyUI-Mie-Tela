@@ -68,15 +68,48 @@ class SamplerNodeTest(unittest.TestCase):
         for node in (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler):
             with self.subTest(node=node.__name__):
                 schema = node.define_schema()
-                self.assertEqual([port["id"] for port in schema.inputs[-3:]],
+                self.assertEqual([port["id"] for port in schema.inputs[-7:-4]],
                                  ["source_audio", "vae_tileshare", "force_single_pass"])
-                for port in schema.inputs[-2:]:
+                for port in schema.inputs[-6:-4]:
                     self.assertTrue(port["optional"])
                     self.assertTrue(port["socketless"])
                     self.assertIs(port["default"], False)
+                self.assertEqual([port["id"] for port in schema.inputs[-4:]],
+                                 ["sigmas", "sampler_override", "attention_mode", "scheduler"])
+                self.assertTrue(all(port["optional"] for port in schema.inputs[-4:]))
+                self.assertEqual(schema.inputs[-2]["default"], "default")
+                self.assertEqual(schema.inputs[-1]["default"], "default")
+                self.assertIn("karras", schema.inputs[-1]["options"])
+                method = next(port for port in schema.inputs if port["id"] == "sampler")
+                self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow"])
                 self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images"])
         legacy = sampler_node.TelaH3Sampler.define_schema()
         self.assertEqual(legacy.inputs[-1]["id"], "source_audio")
+
+    def test_comfy_sampler_is_resolved_by_implementation_and_preserves_errors(self):
+        native_names = {name: types.SimpleNamespace(sampler_function=object(), extra_options={}, inpaint_options={})
+                        for name in ("euler", "lcm")}
+        comfy_samplers = types.SimpleNamespace(sampler_object=native_names.__getitem__)
+        with patch.object(sampler_node.comfy, "samplers", comfy_samplers, create=True):
+            self.assertEqual(sampler_node.tela_sampler_name(native_names["lcm"]), "lcm")
+            with self.assertRaisesRegex(ValueError, "euler.*lcm"):
+                sampler_node.tela_sampler_name(types.SimpleNamespace(sampler_function=object()))
+            configured = types.SimpleNamespace(**vars(native_names["euler"]))
+            configured.inpaint_options = {"random": True}
+            with self.assertRaisesRegex(ValueError, "euler.*lcm"):
+                sampler_node.tela_sampler_name(configured)
+
+    def test_connected_sigmas_take_precedence_over_zero_denoise_widget(self):
+        with (patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
+            sampler_node.TelaFL2VASampler.execute(
+                samples={"samples": torch.zeros((1, 24, 7, 12, 20))}, start_from="empty latent",
+                checkpoint="h3", prompt="test", sampler="piflow", steps=6, denoise=0.0, seed=1,
+                vram_budget="auto", sigmas=torch.tensor([1, 0.5, 0]),
+                text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+        generate.assert_called_once()
+        self.assertEqual(generate.call_args.args[5:7], ("piflow", "1,0.5,0"))
 
     def test_load_vae_caches_instances_and_explains_int8_convrot_failure(self):
         fake_vae = Mock()

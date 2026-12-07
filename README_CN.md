@@ -6,6 +6,36 @@
 
 ComfyUI-Mie-Tela 把 [Sfumato Tela](https://github.com/sfumato-ai/tela) 的 MiniMax H3 采样接入 ComfyUI。你可以在工作流里选模型、接提示词和参考素材，分别取得视频 latent、解码后的画面帧和音轨。
 
+## 两阶段采样的注意力对比
+
+两个 Tela 采样节点的一采、二采都可以在高级选项中设置 **Attention**。`default` 沿用运行时选择。Tela v0.5.1 在明确指定 checkpoint 时默认使用密集注意力。`dense` 明确关闭 Spark-H3，`spark` 在运行时满足条件时启用 Spark-H3。短序列仍可能走密集注意力。 [Tela 参数说明](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L714-L715)
+
+**两阶段速度实测。** Windows V9、RTX 5080、Tela v0.5.1，Tela 显存预算为 8 GB。同一条 Ref2VA 工作流生成 107 帧、24 fps，先以 864 × 480 一采，再把 latent 放大到 1152 × 640 后二采。一采用 Pika Ref2VA 搭配 `pika_6`，二采用 TaoMate 搭配 Euler 3 步、降噪 0.2。两个采样节点都选表中的 Attention 档位。用两组种子配对测试，第二组互换运行顺序，表中是两组平均值。
+
+| 注意力 | 一采 DiT | 二采 DiT | 整条工作流 |
+| --- | ---: | ---: | ---: |
+| `dense` | 29.3 秒 | 28.0 秒 | 118.0 秒 |
+| `spark` | 28.4 秒 | 23.1 秒 | 102.3 秒 |
+
+开启 Spark 后，**整条工作流平均省 15.7 秒，约 13%**。DiT 的提速在二采更明显，一采耗时在两组里有波动。
+
+## 采样设置
+
+FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。新选项保持默认值时，已保存的工作流沿用原有设置。
+
+| 采样器 | 推荐起点 | 取舍 |
+| --- | --- | --- |
+| `euler` | 基础 H3 生成，或对已有 latent 做低降噪二采。TaoMate 示例用 3 步、降噪 0.2。 | 适合作为通用起点。基础模型生成通常比搭配加速 LoRA 要多跑几步。 |
+| `lcm` | 明确推荐 LCM 的加速 LoRA。 | 步数和日程按对应 LoRA 的建议设置。 |
+| `pika_6` | 对应的 Pika FL2VA 或 Ref2VA LoRA。 | 固定的 LCM 六步预设，降噪 1.0。 |
+| `piflow` | 支持 pi-H3 适配器。 | [Tela 的 pi-H3 示例](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L450-L465) |
+
+### 自定义调度和接线
+
+- **Scheduler** 在采样节点的高级选项里。用匹配的加速 LoRA 时，建议先用 `default`。想换日程，可选 `simple`、`karras`、`exponential` 等 ComfyUI 调度器，无需再加载一份模型。
+- **Sigmas** 可接 **Manual Sigmas（自定义 Sigmas）** 或其他兼容的 ComfyUI `SIGMAS` 输出。接线后，序列优先于 **Scheduler**、**Steps** 和 **Denoise**。序列应在 `[0, 1]` 内严格递减，并以 `0` 结束。
+- **Sampler Override** 可接设为 `euler` 或 `lcm` 的 **KSamplerSelect**。pi-H3 使用的 `piflow` 直接在 Tela 节点里选。
+
 ## 插件可以做什么
 
 - **用 FL2VA 或 Ref2VA 生成视频。** FL2VA 支持纯文生视频，也可以只接首帧、只接尾帧或同时接首尾帧。Ref2VA 可接参考图或引导视频，还可搭配参考音频。

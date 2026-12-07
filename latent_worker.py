@@ -154,10 +154,15 @@ def generation_options(job, abi=2):
         f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
         f"video-vae={job['video_vae']}", f"video-vae-decode={job['video_vae']}",
         f"audio-vae={job['audio_vae']}", f"tokenizer={job['tokenizer']}",
-        f"vram-budget={job['vram_budget']}", f"sampler={job['sampler']}", f"steps={len(knots.split(',')) - 1}",
+        f"vram-budget={job['vram_budget']}", f"sampler={job['sampler']}",
+    ]
+    # In ABI 4, a positive steps option clears explicit knots during engine configuration.
+    if not job.get("explicit_schedule"):
+        options.append(f"steps={len(knots.split(',')) - 1}")
+    options.extend((
         f"knots={knots}", f"shift={job.get('shift', '12/3')}", f"audio={job.get('audio_mode', 'generate')}",
         "preview=off", "lora=none",
-    ]
+    ))
     if job.get("vae_tileshare"):
         if abi == 2:
             options.append("quant=vae-video-dec=int8:tile")
@@ -168,6 +173,8 @@ def generation_options(job, abi=2):
                   file=sys.stderr, flush=True)
     if job.get("force_single_pass"):
         options.append(f"window-frames={job['frames']}")
+    if job.get("spark") is not None:
+        options.append(f"spark={job['spark']}")
     for key in ("first_frame", "last_frame"):
         if job.get(key):
             options.append(f"{key.replace('_', '-')}={job[key]}")

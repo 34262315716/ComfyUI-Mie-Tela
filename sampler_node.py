@@ -24,6 +24,7 @@ from .refine_request import (
 CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
 SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
+ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on"}
 
 
 def load_vae(selection, default_filename, cache=None):
@@ -88,13 +89,15 @@ def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, soun
 
 
 def sampler_schema(node_id, display_name, model_type=None):
+    from comfy import samplers
+
     model = io.Combo.Input("checkpoint", options=checkpoint_names(), display_name="Model" if model_type else None)
     start = io.Combo.Input("start_from", options=["empty latent", "input latent"])
     prompt = io.String.Input("prompt", multiline=True)
     sampling = [
-        io.Combo.Input("sampler", options=["euler", "lcm", "pika_6"]),
+        io.Combo.Input("sampler", options=["euler", "lcm", "pika_6"] + (["piflow"] if model_type else [])),
         io.Int.Input("steps", default=6, min=1, max=100,
-                     tooltip="Euler or LCM steps. The pika_6 preset has a fixed six-step schedule."),
+                     tooltip="Steps for the selected sampler and scheduler. The pika_6 preset uses six steps."),
         io.Float.Input("denoise", default=1.0, min=0.0, max=1.0, step=0.01),
         io.Int.Input("seed", default=66, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
         io.Combo.Input("vram_budget", options=["auto", "6gb", "8gb", "12gb", "16gb"], default="auto"),
@@ -148,6 +151,18 @@ def sampler_schema(node_id, display_name, model_type=None):
             optional=True, socketless=True, advanced=True,
             tooltip="Sample the full clip as one window in empty latent mode. If VRAM is insufficient, raise the budget or use a shorter or smaller clip.",
         ))
+        inputs.extend((
+            io.Sigmas.Input("sigmas", display_name="Sigmas", optional=True,
+                            tooltip="Connect a SIGMAS node to override the scheduler and step count with Euler, LCM or PiFlow."),
+            io.Sampler.Input("sampler_override", display_name="Sampler Override", optional=True,
+                             tooltip="Connect KSamplerSelect set to euler or lcm to override the sampler widget."),
+            io.Combo.Input("attention_mode", options=list(ATTENTION_MODES), default="default",
+                           display_name="Attention", optional=True, socketless=True, advanced=True,
+                           tooltip="Use Tela's defaults, force dense attention, or enable Spark-H3 where supported."),
+            io.Combo.Input("scheduler", options=["default", *samplers.SCHEDULER_NAMES], default="default",
+                           display_name="Scheduler", optional=True, socketless=True, advanced=True,
+                           tooltip="Use the sampler's default schedule or a ComfyUI scheduler. A connected SIGMAS input takes precedence."),
+        ))
         outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
 
     return io.Schema(
@@ -192,11 +207,23 @@ class TelaH3Sampler(TelaRuntimeNode):
         return sample_h3(**inputs, allow_auto_vae=True)
 
 
+def tela_sampler_name(comfy_sampler):
+    from comfy import samplers
+
+    function = getattr(comfy_sampler, "sampler_function", None)
+    has_options = getattr(comfy_sampler, "extra_options", None) or getattr(comfy_sampler, "inpaint_options", None)
+    if function is not None and not has_options:
+        for name in ("euler", "lcm"):
+            if function is samplers.sampler_object(name).sampler_function:
+                return name
+    raise ValueError("Tela Sampler Override supports KSamplerSelect set to euler or lcm without extra options.")
+
+
 def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, steps, denoise, seed,
               vram_budget, lora_stack=None, reference_image=None, last_frame=None, reference_images=None,
               reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0,
               text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False,
-              force_single_pass=False):
+              force_single_pass=False, sigmas=None, sampler_override=None, attention_mode="default", scheduler="default"):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -211,7 +238,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     frames = geometry[2]
     return_images = not allow_auto_vae
     vae_cache = {}
-    if denoise == 0:
+    if denoise == 0 and sigmas is None:
         if start_from == "empty latent" and source_audio is not None:
             out_audio = fit_audio_to_frames(source_audio, frames)
         elif audio_latent is not None and audio_latent.shape[-1] and torch.count_nonzero(audio_latent):
@@ -239,18 +266,24 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
 
     first = reference_image if model_type == "FL2VA" else None
     pictures = [image for image in (reference_image, *extra) if image is not None] if model_type == "Ref2VA" else []
-    sampler, sigmas = sampling_profile(sampler, steps, denoise, video_shift)
+    if sampler_override is not None:
+        sampler = tela_sampler_name(sampler_override)
+    sampler, schedule = sampling_profile(sampler, steps, denoise, video_shift, custom_sigmas=sigmas, scheduler=scheduler)
+    spark = ATTENTION_MODES[attention_mode]
     loras = lora_stack or ()
     if start_from == "empty latent":
         if torch.count_nonzero(video) or (audio_latent is not None and torch.count_nonzero(audio_latent)):
             raise ValueError("This H3 latent contains samples. Set start_from to input latent.")
-        knots = ",".join(format(sigma, ".8g") for sigma in sigmas.tolist())
+        explicit_schedule = sigmas is not None or sampler_override is not None or scheduler != "default" or sampler == "piflow"
+        precision = ".9g" if explicit_schedule else ".8g"
+        knots = ",".join(format(sigma, precision) for sigma in schedule.tolist())
         audio_mode, audio_input = sampler_generation_audio(source_audio, reference_audio)
         latent, audio, images = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
             text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images,
-            vae_tileshare=vae_tileshare, force_single_pass=force_single_pass,
+            vae_tileshare=vae_tileshare, force_single_pass=force_single_pass, spark=spark,
+            explicit_schedule=explicit_schedule,
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 
@@ -266,7 +299,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     else:
         out_audio = silent_audio(frames)
     # ComfyUI tracks patchers by weak reference. Keep them alive through the VRAM handoff.
-    refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift)
+    refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, schedule, seed, vram_budget,
+                            video_shift, spark=spark)
     del clip
     vae_cache.clear()
     return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)

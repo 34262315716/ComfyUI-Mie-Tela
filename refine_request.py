@@ -57,12 +57,49 @@ def video_geometry(video):
     return w * 16, h * 16, (t - 2) // 5 * 17 + 5
 
 
-def sampling_profile(sampler, steps, denoise, video_shift=VIDEO_SHIFT):
+def validate_sigmas(sigmas):
+    sigmas = sigmas.detach().to(device="cpu", dtype=torch.float32).contiguous()
+    if (sigmas.ndim != 1 or sigmas.numel() < 2 or not sigmas.isfinite().all()
+            or sigmas[0] > 1 or sigmas[-1] != 0 or not (sigmas[:-1] > sigmas[1:]).all()):
+        raise ValueError("Tela SIGMAS must be a 1D schedule with at least two finite, strictly decreasing values in [0, 1] ending at 0.")
+    return sigmas
+
+
+def sampling_profile(sampler, steps, denoise, video_shift=VIDEO_SHIFT, *, custom_sigmas=None, scheduler="default"):
     if sampler == "pika_6":
+        if custom_sigmas is not None or scheduler != "default":
+            raise ValueError("The pika_6 preset has a fixed schedule. Select Euler, LCM or PiFlow for a custom schedule.")
         if denoise != 1.0:
             raise ValueError("The fixed Pika 6-step schedule uses denoise 1. Use Euler or LCM for a partial schedule.")
         return "lcm", torch.tensor([1, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0])
+    if custom_sigmas is not None:
+        return sampler, validate_sigmas(custom_sigmas)
+    if scheduler != "default" or sampler == "piflow":
+        if not 0 < denoise <= 1 or steps < 1:
+            raise ValueError("Tela sampling needs positive steps and a denoise value in (0, 1].")
+        total_steps = int(steps / denoise)
+        if scheduler != "default":
+            return sampler, validate_sigmas(comfy_h3_sigmas(scheduler, steps, total_steps, video_shift))
+        return sampler, validate_sigmas(piflow_sigmas(steps, total_steps, video_shift))
     return sampler, simple_refine_sigmas(steps, denoise, video_shift)
+
+
+def comfy_h3_sigmas(scheduler, steps, total_steps, video_shift):
+    from comfy import model_sampling, samplers
+
+    if total_steps > 10000:
+        raise ValueError("The ComfyUI scheduler would need more than 10,000 steps before trimming. Increase denoise or connect SIGMAS.")
+    flow = model_sampling.ModelSamplingDiscreteFlow()
+    flow.set_parameters(shift=video_shift)
+    return samplers.calculate_sigmas(flow, scheduler, total_steps)[-(steps + 1):]
+
+
+def piflow_sigmas(steps, total_steps, video_shift):
+    # Tela's pi-H3 1.5 schedule spans raw time 1 to 0 with a half-sized last step.
+    indices = torch.arange(total_steps - steps, total_steps, dtype=torch.float64)
+    raw_time = 1.0 - indices / (total_steps - 0.5)
+    sigmas = (video_shift * raw_time) / (1.0 + (video_shift - 1.0) * raw_time)
+    return torch.cat((sigmas.float(), torch.zeros(1)))
 
 
 def simple_refine_sigmas(steps, denoise, video_shift=VIDEO_SHIFT):

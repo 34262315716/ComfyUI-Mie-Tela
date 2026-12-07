@@ -41,6 +41,43 @@ class TelaRefineRequestTest(unittest.TestCase):
         ))
         self.assertIn("steps=6", options)
 
+    def test_custom_sigmas_override_steps_and_denoise(self):
+        _, pika = sampling_profile("pika_6", 6, 1.0)
+        sampler, sigmas = sampling_profile("lcm", 20, 0, custom_sigmas=pika)
+        self.assertEqual(sampler, "lcm")
+        torch.testing.assert_close(sigmas, pika)
+        with self.assertRaisesRegex(ValueError, "pika_6"):
+            sampling_profile("pika_6", 6, 1.0, custom_sigmas=pika)
+
+    def test_piflow_default_matches_the_tela_four_step_schedule(self):
+        sampler, sigmas = sampling_profile("piflow", 4, 1.0)
+        self.assertEqual(sampler, "piflow")
+        expected = torch.tensor([1, 30 / 31, 0.9, 2 / 3, 0])
+        torch.testing.assert_close(sigmas, expected)
+        _, tail = sampling_profile("piflow", 2, 0.5)
+        torch.testing.assert_close(tail, expected[-3:])
+        selected = torch.tensor([0.8, 0.4, 0])
+        _, override = sampling_profile("piflow", 4, 1.0, custom_sigmas=selected, scheduler="karras")
+        torch.testing.assert_close(override, selected)
+
+    def test_selected_scheduler_is_separate_from_the_sampler(self):
+        from unittest.mock import patch
+        import refine_request
+
+        generated = torch.tensor([0.9, 0.6, 0])
+        with patch.object(refine_request, "comfy_h3_sigmas", return_value=generated) as schedule:
+            sampler, sigmas = sampling_profile("piflow", 2, 0.5, 8, scheduler="karras")
+        self.assertEqual(sampler, "piflow")
+        torch.testing.assert_close(sigmas, generated)
+        schedule.assert_called_once_with("karras", 2, 4, 8)
+        with self.assertRaisesRegex(ValueError, "pika_6"):
+            sampling_profile("pika_6", 6, 1.0, scheduler="karras")
+
+    def test_custom_sigmas_reject_an_invalid_h3_schedule(self):
+        for sequence in ([[1, 0]], [1.1, 0], [1, 0.5, 0.5, 0], [1, 0.5], [float("nan"), 0]):
+            with self.subTest(sequence=sequence), self.assertRaisesRegex(ValueError, "SIGMAS"):
+                sampling_profile("euler", 6, 1.0, custom_sigmas=torch.tensor(sequence))
+
     def test_condition_rows_uses_independent_noise_across_multiple_items(self):
         first = torch.zeros((2, 4))
         second = torch.zeros((2, 4))
