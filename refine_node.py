@@ -1,6 +1,9 @@
 """Run a separate Tela refinement pass from an upscaled H3 latent."""
 
 from pathlib import Path
+import logging
+import sys
+from time import sleep
 
 import folder_paths
 from comfy import model_management
@@ -13,6 +16,9 @@ from .backend import (
 )
 from .nodes import MISSING_CHECKPOINT, TelaRuntimeNode, checkpoint_names, lora_names
 from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
+
+
+logger = logging.getLogger(__name__)
 
 
 class TelaRefineLatent(TelaRuntimeNode):
@@ -77,9 +83,22 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
                            "a refined H3 latent", env=tela_subprocess_env(executable), cwd=work)
         refined = load_file(output)["video"].unsqueeze(0)
         if refined.shape != video.shape:
-            raise RuntimeError(f"Tela returned latent shape {tuple(refined.shape)}, expected {tuple(video.shape)}.")
+            shape = tuple(refined.shape)
+            del refined
+            raise RuntimeError(f"Tela returned latent shape {shape}, expected {tuple(video.shape)}.")
+        if sys.platform == "win32":
+            # Release any file-backed storage before Windows tries to remove the result file.
+            refined = refined.clone()
         return {"samples": refined}
     finally:
-        # Retain refined.log in ComfyUI's temp folder while deleting large intermediate tensors.
-        request_path.unlink(missing_ok=True)
-        output.unlink(missing_ok=True)
+        # Keep refined.log and retry briefly if another Windows handle still holds a tensor file.
+        for path in (request_path, output):
+            for delay in (0.05, 0.1, 0.2, None):
+                try:
+                    path.unlink(missing_ok=True)
+                    break
+                except OSError as error:
+                    if delay is None or getattr(error, "winerror", None) not in (5, 32, 33):
+                        logger.warning("Could not remove Tela refinement file %s: %s", path, error)
+                        break
+                    sleep(delay)

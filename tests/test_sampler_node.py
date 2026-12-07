@@ -293,6 +293,52 @@ class SamplerNodeTest(unittest.TestCase):
             self.assertEqual(len(refine_logs), 1)
             self.assertEqual(st_files, [])
 
+    def test_refinement_cleanup_does_not_hide_results_or_render_errors(self):
+        video = torch.zeros((1, 24, 2, 4, 4))
+        loaded = torch.ones_like(video[0])
+        original_unlink = pathlib.Path.unlink
+        for error in (None, RuntimeError("Tela render failed")):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
+                work = pathlib.Path(directory)
+                request = work / "request.safetensors"
+                output = work / "refined.safetensors"
+                request.write_bytes(b"request")
+                output.write_bytes(b"result")
+                requests = []
+
+                def unlink(path, *, missing_ok=False):
+                    if path == request:
+                        requests.append(path)
+                        if len(requests) > 1:
+                            return original_unlink(path, missing_ok=missing_ok)
+                    locked = PermissionError("File held by another process")
+                    locked.winerror = 32
+                    raise locked
+
+                with (
+                    patch.object(refine_node, "find_executable", return_value=work / "tela.exe"),
+                    patch.object(refine_node, "allocate_comfy_task_directory", return_value=work),
+                    patch.object(refine_node, "build_request", return_value={}),
+                    patch.object(refine_node, "save_file"),
+                    patch.object(refine_node, "run_output_process", side_effect=error),
+                    patch.object(refine_node, "load_file", return_value={"video": loaded}),
+                    patch.object(refine_node, "sleep", create=True),
+                    patch.object(pathlib.Path, "unlink", unlink),
+                    self.assertLogs(refine_node.__name__, level="WARNING") as logs,
+                ):
+                    args = (video, None, [], "h3.safetensors", (), "euler", torch.tensor([0.2, 0.0]), 1, "auto")
+                    if error is None:
+                        result = refine_node.refine_latent(*args)["samples"]
+                        torch.testing.assert_close(result, loaded.unsqueeze(0))
+                        if sys.platform == "win32":
+                            self.assertNotEqual(result.data_ptr(), loaded.data_ptr())
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "Tela render failed"):
+                            refine_node.refine_latent(*args)
+                self.assertFalse(request.exists())
+                self.assertTrue(output.exists())
+                self.assertIn(str(output), logs.output[0])
+
 
 if __name__ == "__main__":
     unittest.main()
