@@ -4,7 +4,13 @@
 
 [English](README.md) | [简体中文](README_CN.md)
 
-ComfyUI-Mie-Tela 把 [Sfumato Tela](https://github.com/sfumato-ai/tela) 的 MiniMax H3 采样接入 ComfyUI。你可以在工作流里选模型、接提示词和参考素材，分别取得视频 latent、解码后的画面帧和音轨。
+## Tela 的 ComfyUI 包装器
+
+- **支持 Tela v0.4.8 和 v0.5.1**
+- **从空 latent 一采，接入已有 latent 二采**
+- **支持 Spark-H3 注意力优化**
+- **支持采样器、调度器和自定义 `SIGMAS`**
+- **支持 MiniMax H3 的 FL2VA、Ref2VA 和多 LoRA 串联**
 
 ## 两阶段采样的注意力对比
 
@@ -36,13 +42,7 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 - **Sigmas** 可接 **Manual Sigmas（自定义 Sigmas）** 或其他兼容的 ComfyUI `SIGMAS` 输出。接线后，序列优先于 **Scheduler**、**Steps** 和 **Denoise**。序列应在 `[0, 1]` 内严格递减，并以 `0` 结束。
 - **Sampler Override** 可接设为 `euler` 或 `lcm` 的 **KSamplerSelect**。pi-H3 使用的 `piflow` 直接在 Tela 节点里选。
 
-## 插件可以做什么
-
-- **用 FL2VA 或 Ref2VA 生成视频。** FL2VA 支持纯文生视频，也可以只接首帧、只接尾帧或同时接首尾帧。Ref2VA 可接参考图或引导视频，还可搭配参考音频。
-- **接入加速 LoRA。** 为模型选用匹配的加速 LoRA 和采样预设，例如用对应的 Pika FL2VA 或 Ref2VA LoRA 搭配 `pika_6`。多个 LoRA 可以用 **Tela Add LoRA 🐑** 串联，分别设置强度。
-- **做两阶段放大和二采。** 一采生成视频 latent，先在 ComfyUI 中放大，再用 FL2VA 或 Ref2VA 二采细化。两阶段示例用二采画面和一采音轨合成成片。
-
-**平台支持**。支持 Windows x64 和 Linux x86_64，需要支持 CUDA 的 NVIDIA 显卡及兼容的驱动。
+**安装要求**。Windows x64 或 Linux x86_64，需要支持 CUDA 的 NVIDIA 显卡和兼容驱动。 [Sfumato Tela 项目](https://github.com/sfumato-ai/tela)
 
 ## Windows 安装
 

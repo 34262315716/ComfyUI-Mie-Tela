@@ -4,7 +4,13 @@
 
 [English](README.md) | [简体中文](README_CN.md)
 
-ComfyUI-Mie-Tela brings the [Sfumato Tela](https://github.com/sfumato-ai/tela) sampler into ComfyUI for MiniMax H3. Select your model and connect prompts and media in the graph, then use the sampler’s separate video latent, frame, and audio outputs.
+## A ComfyUI wrapper for Tela
+
+- **Tela v0.4.8 and v0.5.1 support**
+- **Empty-latent generation and input-latent refinement**
+- **Spark-H3 attention optimization**
+- **Sampler and scheduler selection and custom `SIGMAS`**
+- **MiniMax H3 FL2VA, Ref2VA, and LoRA stacks**
 
 ## Attention in two-stage workflows
 
@@ -36,13 +42,7 @@ FL2VA and Ref2VA let you choose the sampler and scheduler independently for gene
 - **Sigmas** accepts **Manual Sigmas** or any compatible ComfyUI `SIGMAS` output. The input overrides **Scheduler**, **Steps**, and **Denoise**. Use a strictly decreasing sequence in `[0, 1]` that ends at `0`.
 - **Sampler Override** accepts **KSamplerSelect** set to `euler` or `lcm`. Select `piflow` directly in the Tela node for pi-H3.
 
-## What you can do
-
-- **Generate with FL2VA or Ref2VA.** Use FL2VA for text-to-video, with an optional first frame, last frame, or both. Use Ref2VA with reference images or a guide video, plus optional reference audio.
-- **Use acceleration LoRAs.** Pair a compatible LoRA with its sampling preset, such as the matching Pika FL2VA or Ref2VA adapter with `pika_6`. Chain **Tela Add LoRA 🐑** nodes to combine LoRAs with individual strengths.
-- **Upscale and refine in two stages.** Generate a video latent, upscale it in ComfyUI, then refine it with either Tela sampler. The two-stage example combines the refined frames with the first-stage audio.
-
-**Platform support**. Windows x64 and Linux x86_64 with a CUDA-capable NVIDIA GPU and a compatible driver.
+**System requirements.** Windows x64 or Linux x86_64 with a CUDA-capable NVIDIA GPU and compatible driver. [Sfumato Tela project](https://github.com/sfumato-ai/tela)
 
 ## Install on Windows
 
