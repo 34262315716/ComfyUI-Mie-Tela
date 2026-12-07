@@ -1,6 +1,5 @@
 """ComfyUI inputs and VIDEO output for the independent Tela runtime."""
 from pathlib import Path
-import tempfile
 import wave
 
 import folder_paths
@@ -9,8 +8,8 @@ from comfy_api.latest import InputImpl, Types, io
 from PIL import Image
 
 from .backend import (
-    MAX_REFERENCE_IMAGES, LoRA, Weights, ensure_temp_root, find_executable,
-    prepare_vram_for_subprocess, render_command, run_render, validate_reference_inputs,
+    MAX_REFERENCE_IMAGES, LoRA, Weights, allocate_comfy_task_directory, find_executable,
+    prepare_vram_for_subprocess, render_command, run_render, runtime_cache_key, temporary_inputs, validate_reference_inputs,
 )
 
 
@@ -175,7 +174,13 @@ class TelaAddLoRA(io.ComfyNode):
         return io.NodeOutput(entries)
 
 
-class TelaRender(io.ComfyNode):
+class TelaRuntimeNode(io.ComfyNode):
+    @classmethod
+    def fingerprint_inputs(cls, **_inputs):
+        return runtime_cache_key()
+
+
+class TelaRender(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         checkpoints = checkpoint_names()
@@ -239,27 +244,35 @@ class TelaRender(io.ComfyNode):
             audio_vae=find_weight("vae", AUDIO_VAE),
             lora=None if lora == "none" else Path(folder_paths.get_full_path_or_raise("loras", lora)).resolve(),
         )
-        temp_root = ensure_temp_root(folder_paths.get_temp_directory())
-        work = Path(tempfile.mkdtemp(prefix="mie-tela-", dir=temp_root))
-        output = work / "tela.mp4"
-        prompt_file = work / "prompt.txt"
-        prompt_file.write_text(prompt, encoding="utf-8")
-        pictures = [save_reference(image, work / f"extra-{index}.png")
-                    for index, image in enumerate(extra_images, start=1)]
-        guide = None
-        if reference_video is not None:
-            guide = work / "guide.mp4"
-            reference_video.save_to(str(guide), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.AUTO)
-        sound = save_audio_reference(reference_audio, work / "audio.wav") if reference_audio is not None else None
-        command = render_command(
-            executable=executable, weights=weights, prompt_file=prompt_file, output=output,
-            mode=mode, width=width, height=height, frames=frames, steps=steps, seed=seed,
-            sampler=sampler, shift=shift, lora_strength=lora_strength, audio=audio, vram_budget=vram_budget,
-            reference_image=save_reference(reference_image, work / "reference.png"),
-            last_frame=save_reference(last_frame, work / "last.png"),
-            reference_images=pictures, reference_video=guide, reference_audio=sound,
-            extra_loras=tuple(lora_stack or ()),
-        )
-        prepare_vram_for_subprocess(model_management)
-        run_render(command, output, model_management.throw_exception_if_processing_interrupted)
+        task = allocate_comfy_task_directory("mie-tela-")
+        output = task / "tela.mp4"
+        with temporary_inputs("inputs-", parent=task) as work:
+            prompt_file = work / "prompt.txt"
+            prompt_file.write_text(prompt, encoding="utf-8")
+            pictures = [save_reference(image, work / f"extra-{index}.png")
+                        for index, image in enumerate(extra_images, start=1)]
+            guide = None
+            if reference_video is not None:
+                guide = work / "guide.mp4"
+                reference_video.save_to(str(guide), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.AUTO)
+            sound = save_audio_reference(reference_audio, work / "audio.wav") if reference_audio is not None else None
+            first = save_reference(reference_image, work / "reference.png")
+            last = save_reference(last_frame, work / "last.png")
+            command = render_command(
+                executable=executable, weights=weights, prompt_file=prompt_file.relative_to(task), output=Path(output.name),
+                mode=mode, width=width, height=height, frames=frames, steps=steps, seed=seed,
+                sampler=sampler, shift=shift, lora_strength=lora_strength, audio=audio, vram_budget=vram_budget,
+                reference_image=first.relative_to(task) if first else None,
+                last_frame=last.relative_to(task) if last else None,
+                reference_images=[picture.relative_to(task) for picture in pictures],
+                reference_video=guide.relative_to(task) if guide else None,
+                reference_audio=sound.relative_to(task) if sound else None,
+                extra_loras=tuple(lora_stack or ()),
+            )
+            prepare_vram_for_subprocess(model_management)
+            try:
+                run_render(command, output, model_management.throw_exception_if_processing_interrupted, cwd=task)
+            except BaseException:
+                output.unlink(missing_ok=True)
+                raise
         return io.NodeOutput(InputImpl.VideoFromFile(output))

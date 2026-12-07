@@ -1,17 +1,23 @@
 """Build and execute an isolated Tela CLI render."""
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 import gc
 import json
 import logging
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+from time import sleep
+from uuid import uuid4
 
-from .install import load_runtime_release, runtime_directory
+from .install import approved_runtime_releases, load_runtime_release, managed_runtime
+from .latent_worker import SUPPORTED_H3_ABIS
 
 
 logger = logging.getLogger(__name__)
@@ -37,10 +43,48 @@ def reference_frame_indices(frame_count: int, source_fps: float) -> list[int]:
     return [min(int(index * source_fps / H3_FPS), frame_count - 1) for index in range(output_count)]
 
 
-def ensure_temp_root(directory: str | Path) -> Path:
-    root = Path(directory)
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+def create_task_subdirectory(root: Path, prefix: str) -> Path:
+    # On Windows mkdtemp may retry a real ACL denial as if it were a name collision.
+    directory = root / f"{prefix}{uuid4().hex[:16]}"
+    directory.mkdir(mode=0o700)
+    return directory
+
+
+def allocate_task_directory(prefix: str, temporary: str | Path, output: str | Path) -> Path:
+    errors = []
+    for root in (Path(temporary), Path(output) / "_mie_tela_temp"):
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            return create_task_subdirectory(root.absolute(), prefix)
+        except OSError as error:
+            errors.append(f"{root}: {error}")
+    raise OSError("Could not create a Tela task directory. " + " | ".join(errors))
+
+
+def allocate_comfy_task_directory(prefix: str) -> Path:
+    import folder_paths
+
+    return allocate_task_directory(prefix, folder_paths.get_temp_directory(), folder_paths.get_output_directory())
+
+
+@contextmanager
+def temporary_inputs(prefix: str, *, parent: Path | None = None):
+    work = allocate_comfy_task_directory(prefix) if parent is None else create_task_subdirectory(parent, prefix)
+    try:
+        yield work
+    finally:
+        # Windows descendants can briefly hold their working directory after taskkill returns.
+        for delay in (0.05, 0.1, 0.2, 0.4, 0.8, None):
+            try:
+                shutil.rmtree(work)
+                break
+            except FileNotFoundError:
+                break
+            except OSError as error:
+                if delay is None or getattr(error, "winerror", None) not in (5, 32):
+                    logger.warning("Could not remove Tela input directory %s: %s", work, error)
+                    break
+                sleep(delay)
 
 
 def prepare_vram_for_subprocess(model_management) -> None:
@@ -87,32 +131,61 @@ class LoRA:
 
 
 def find_executable() -> Path:
+    root = Path(__file__).resolve().parent
+    release = load_runtime_release(root)
+    approved = approved_runtime_releases(release) if release is not None else ()
     configured = os.environ.get("TELA_EXECUTABLE")
     if configured:
         executable = Path(configured).expanduser().resolve()
         if not executable.is_file():
             raise FileNotFoundError(f"TELA_EXECUTABLE points to a missing file: {executable}")
-        return executable
+        return require_approved_executable(executable, approved)
 
     name = "tela.exe" if sys.platform == "win32" else "tela"
-    root = Path(__file__).resolve().parent
-    release = load_runtime_release(root)
     if release is not None:
-        managed = runtime_directory(root / ".runtime", release) / "bin" / name
-        if managed.is_file():
-            return managed
+        managed = managed_runtime(root / ".runtime", release)
+        if managed is not None:
+            directory, selected = managed
+            return require_approved_executable(directory / "bin" / name, (selected,))
 
     local = root / ".runtime" / "tela" / "bin" / name
+    rejected = None
     if local.is_file():
-        return local
+        try:
+            return require_approved_executable(local, approved)
+        except RuntimeError as error:
+            rejected = error
 
     on_path = shutil.which(name)
     if on_path:
-        return Path(on_path).resolve()
+        return require_approved_executable(Path(on_path).resolve(), approved)
+    if rejected is not None:
+        raise rejected
     raise FileNotFoundError(
         "Tela was not found. Put the official Tela archive for your platform next to install.py "
-        "and restart ComfyUI, or set TELA_EXECUTABLE to an installed runtime."
+        "and restart ComfyUI, or set TELA_EXECUTABLE to an approved runtime."
     )
+
+
+def require_approved_executable(executable, releases):
+    if not releases:
+        raise RuntimeError("This platform has no approved Tela runtime in the plugin release manifest.")
+    stat_result = executable.stat()
+    version, abi = manual_runtime_identity(executable, stat_result.st_mtime_ns, stat_result.st_size)
+    approved = {item["version"]: item["abi"] for item in releases}
+    if approved.get(f"v{version}") != abi:
+        versions = ", ".join(approved)
+        raise RuntimeError(f"Tela v{version} (H3 ABI {abi}) is not approved on this platform. Approved versions: {versions}.")
+    return executable
+
+
+@lru_cache(maxsize=16)
+def manual_runtime_identity(executable, _mtime_ns, _size):
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    identity = read_cli_identity(executable, tela_subprocess_env(executable), flags)
+    if identity is None:
+        raise RuntimeError(f"Could not verify the version of the manually installed Tela executable: {executable}")
+    return identity
 
 
 def runtime_root(executable: Path) -> Path:
@@ -139,6 +212,19 @@ def find_h3_library(executable: Path) -> Path:
     raise FileNotFoundError(f"Tela's H3 library was not found. Checked: {locations}")
 
 
+def runtime_cache_key():
+    try:
+        executable = find_executable()
+        signature = (str(executable), executable.stat().st_mtime_ns)
+    except (OSError, RuntimeError):
+        return None
+    try:
+        library = find_h3_library(executable)
+        return (*signature, str(library), library.stat().st_mtime_ns)
+    except OSError:
+        return signature
+
+
 def tela_subprocess_env(executable: Path, *, library: Path | None = None):
     if sys.platform != "linux":
         return None
@@ -154,15 +240,18 @@ def tela_subprocess_env(executable: Path, *, library: Path | None = None):
 
 
 def probe_tela_runtime(executable: Path):
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    doctor = [str(executable), "doctor"]
+    diagnostic_env = {**(tela_subprocess_env(executable) or os.environ), "NO_COLOR": "1"}
     try:
         result = subprocess.run(
-            [str(executable), "doctor", "--json"],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=20,
-            env=tela_subprocess_env(executable),
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            [*doctor, "--json"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=12,
+            env=diagnostic_env,
+            creationflags=flags,
         )
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError("Tela did not respond to the CUDA check within 20 seconds.") from error
+        raise RuntimeError("Tela did not respond to the CUDA check within 12 seconds.") from error
     except OSError as error:
         raise RuntimeError(f"Could not start Tela: {error}") from error
 
@@ -170,15 +259,71 @@ def probe_tela_runtime(executable: Path):
         report = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         detail = result.stderr.strip() or f"exit code {result.returncode}"
-        raise RuntimeError(f"Tela did not return a diagnostic report: {detail[:500]}") from error
-    if not isinstance(report, dict) or report.get("abi_version") != 2:
-        raise RuntimeError("This Tela runtime is incompatible. The plugin requires H3 ABI 2.")
+        if os.name != "nt" or "invalid UTF-8 byte" not in detail:
+            raise RuntimeError(f"Tela did not return a diagnostic report: {detail[:500]}") from error
+        # Tela's JSON serializer rejects paths containing Windows ANSI bytes. Its text report still works.
+        report = read_doctor_text(doctor, diagnostic_env, flags)
+    abi = report.get("abi_version") if isinstance(report, dict) else None
+    if type(abi) is not int or abi not in SUPPORTED_H3_ABIS:
+        raise RuntimeError(f"Tela CLI reported H3 ABI {abi}. Supported H3 ABIs: 2 and 4.")
     # The CLI's top-level status also requires its own model folder and FFmpeg.
     # ComfyUI locates weights and handles sampler input/output separately.
     gpu = report.get("gpu") or {}
     if not isinstance(gpu, dict) or gpu.get("ok") is not True:
         raise RuntimeError("Tela started, but it could not initialize an NVIDIA CUDA device.")
-    return gpu
+    library = find_h3_library(executable)
+    worker = Path(__file__).resolve().with_name("latent_worker.py")
+    try:
+        probe = subprocess.run(
+            [sys.executable, str(worker), "--abi", str(library)],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=6,
+            env=tela_subprocess_env(executable, library=library),
+            creationflags=flags,
+        )
+        if probe.returncode:
+            raise RuntimeError(probe.stderr.strip().splitlines()[-1] if probe.stderr.strip() else f"exit code {probe.returncode}")
+        native_abi = int(probe.stdout.strip())
+    except (OSError, subprocess.TimeoutExpired, RuntimeError, ValueError) as error:
+        raise RuntimeError(f"Could not verify the H3 library at {library}: {error}") from error
+    if abi != native_abi:
+        raise RuntimeError(f"Tela CLI reports H3 ABI {abi}, but library {library} reports ABI {native_abi}.")
+    version = report.get("version") or read_cli_version(executable, abi, diagnostic_env, flags)
+    return {**gpu, "abi_version": abi, "version": version, "library": str(library)}
+
+
+def read_cli_version(executable, abi, env, flags):
+    identity = read_cli_identity(executable, env, flags)
+    return identity[0] if identity and identity[1] == abi else None
+
+
+def read_cli_identity(executable, env, flags):
+    try:
+        result = subprocess.run([str(executable), "--version"], capture_output=True, encoding="utf-8",
+                                errors="replace", timeout=3, env=env, creationflags=flags)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    version = re.fullmatch(r"sfumato tela (\S+) \(abi v(\d+)\)", result.stdout.strip())
+    if not result.returncode and version:
+        return version[1], int(version[2])
+    return None
+
+
+def read_doctor_text(command, env, flags):
+    try:
+        result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=5,
+                                env=env, creationflags=flags)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"Could not read Tela's diagnostic text: {error}") from error
+    title = re.search(r"tela doctor\s+v(\S+) \(abi v(\d+)\)", result.stdout)
+    if not title:
+        raise RuntimeError("Tela did not return a diagnostic report.")
+    gpu_line = re.search(r"\bgpu\s+(.+?) \(sm_\d+\) \| ([\d.]+) GB / ([\d.]+) GB free \| (\S+)", result.stdout)
+    gpu = {"ok": gpu_line is not None}
+    if gpu_line:
+        name, free, total, support = gpu_line.groups()
+        gpu.update(name=name, vram_free_mb=round(float(free) * 1024),
+                   vram_total_mb=round(float(total) * 1024), support=support)
+    return {"abi_version": int(title[2]), "version": title[1], "gpu": gpu}
 
 
 def validate_reference_inputs(mode, *, primary_picture, extra_picture_count, guide, audio):
@@ -247,12 +392,12 @@ def render_command(
     return command
 
 
-def run_render(command, output: Path, check_interrupted) -> None:
+def run_render(command, output: Path, check_interrupted, *, cwd=None) -> None:
     for executable in ("ffmpeg", "ffprobe"):
         if shutil.which(executable) is None:
             raise FileNotFoundError(f"{executable} is missing from the ComfyUI process PATH.")
     run_output_process(command, output, check_interrupted, "an MP4",
-                       env=tela_subprocess_env(Path(command[0])))
+                       env=tela_subprocess_env(Path(command[0])), cwd=cwd)
 
 
 def _terminate_process_tree(process: subprocess.Popen) -> None:
@@ -288,7 +433,7 @@ def _read_progress(progress_file: Path | None, last_reported, on_progress):
 
 def run_output_process(
     command, output: Path, check_interrupted, description: str,
-    *, progress_file: Path | None = None, on_progress=None, env=None,
+    *, progress_file: Path | None = None, on_progress=None, env=None, cwd=None,
 ) -> None:
     log_path = output.with_suffix(".log")
     check_interrupted()
@@ -297,7 +442,7 @@ def run_output_process(
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            env=env, **popen_kwargs,
+            env=env, cwd=cwd, **popen_kwargs,
         )
         try:
             while process.poll() is None:

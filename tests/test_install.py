@@ -8,7 +8,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 import zipfile
 
@@ -17,6 +17,147 @@ import install
 
 
 class RuntimeInstallTest(unittest.TestCase):
+    def test_rollback_persists_until_explicit_update(self):
+        older = self.bundle()
+        newer = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        legacy = dict(self.release(older), abi=2)
+        latest = dict(self.release(newer), version="v0.5.1", abi=4, older=[legacy])
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            runtime = root / ".runtime"
+            archive = root / latest["name"]
+            archive.write_bytes(older)
+            old = install.install_runtime(runtime, legacy, offline_archive=archive)
+            archive.write_bytes(newer)
+            new = install.install_runtime(runtime, latest, offline_archive=archive)
+            with patch.object(install, "load_runtime_release", return_value=latest):
+                self.assertEqual(install.rollback_runtime(root), old)
+                self.assertEqual(install.managed_runtime(runtime, latest)[0], old)
+                verify = unittest.mock.Mock(return_value=4)
+                self.assertEqual(install.update_runtime(root, verify=verify), new)
+                verify.assert_called_once_with(new, latest)
+                self.assertEqual(install.managed_runtime(runtime, latest)[0], new)
+
+    def test_manager_install_keeps_an_existing_runtime_without_network(self):
+        data = self.bundle()
+        release = self.release(data)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root / release["name"]
+            archive.write_bytes(data)
+            install.install_runtime(root / ".runtime", release, offline_archive=archive)
+            with (patch.object(install, "__file__", str(root / "install.py")),
+                  patch.object(install, "load_runtime_release", return_value=release),
+                  patch.object(install, "urlopen") as lookup):
+                self.assertEqual(install.main(), 0)
+            lookup.assert_not_called()
+
+    def test_failed_approved_download_can_recover_from_an_older_approved_archive(self):
+        package = self.bundle()
+        bundled = dict(self.release(package), abi=2)
+        newer = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        latest = dict(self.release(newer), version="v0.5.1", abi=4, older=[bundled])
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / bundled["name"]).write_bytes(package)
+            verify = unittest.mock.Mock(return_value=2)
+            with (patch.object(install, "load_runtime_release", return_value=latest),
+                  patch.object(install, "urlopen", side_effect=OSError("download unavailable"))):
+                selected = install.update_runtime(root, allow_offline_recovery=True, verify=verify)
+            self.assertEqual(selected, install.runtime_directory(root / ".runtime", bundled))
+            self.assertEqual(install.runtime_selection(root / ".runtime")["active"], bundled["version"])
+
+    def test_extraction_reports_progress_inside_a_single_large_file(self):
+        for name, content in (("tela.zip", self.bundle()), ("tela.tar.gz", self.linux_bundle())):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                root = pathlib.Path(folder)
+                archive = root / name
+                archive.write_bytes(content)
+                events = []
+                with patch.object(install, "CHUNK_SIZE", 3):
+                    install.extract_archive(archive, root / "runtime", on_progress=events.append)
+                self.assertGreater(len(events), 2)
+                self.assertEqual(events[-1]["phase"], "extract")
+                self.assertGreater(events[0]["received"], 0)
+                self.assertEqual(events[-1]["received"], events[-1]["total"])
+
+    def test_win32_uses_its_approved_archives(self):
+        with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"):
+            release = install.load_runtime_release(pathlib.Path(install.__file__).parent)
+        self.assertEqual((release["version"], release["abi"], release["name"]),
+                         ("v0.5.1", 4, "tela-windows-x86_64.zip"))
+        self.assertEqual([(item["version"], item["abi"], item["name"]) for item in release["older"]],
+                         [("v0.4.8", 2, "tela-windows-x86_64.zip")])
+
+    def test_linux_uses_its_approved_archives(self):
+        with patch.object(sys, "platform", "linux"), patch("platform.machine", return_value="x86_64"):
+            release = install.load_runtime_release(pathlib.Path(install.__file__).parent)
+        self.assertEqual((release["version"], release["abi"], release["name"]),
+                         ("v0.5.1", 4, "tela-linux-x86_64.tar.gz"))
+        self.assertEqual([(item["version"], item["abi"], item["name"]) for item in release["older"]],
+                         [("v0.4.8", 2, "tela-linux-x86_64.tar.gz")])
+
+    def test_update_fetches_only_the_approved_archive_url(self):
+        package = self.bundle()
+        release = dict(self.release(package), abi=2)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            with (patch.object(install, "load_runtime_release", return_value=release),
+                  patch.object(install, "urlopen", return_value=io.BytesIO(package)) as request):
+                install.update_runtime(root, verify=unittest.mock.Mock(return_value=2))
+            request.assert_called_once_with(release["url"], timeout=60)
+
+    def test_verification_failure_keeps_installed_runtime_and_offline_archive(self):
+        data = self.bundle()
+        release = self.release(data)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root / release["name"]
+            archive.write_bytes(data)
+            runtime = root / ".runtime"
+            existing = install.runtime_directory(runtime, {"version": "v0.4.7"})
+            existing.mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError, "unsupported ABI"):
+                install.install_runtime(runtime, release, offline_archive=archive, offline_only=True,
+                                        verify=unittest.mock.Mock(side_effect=RuntimeError("unsupported ABI")))
+            self.assertFalse(install.runtime_directory(runtime, release).exists())
+            self.assertTrue(existing.is_dir())
+            self.assertEqual(archive.read_bytes(), data)
+
+    def test_verified_newer_runtime_becomes_the_managed_runtime(self):
+        bundled = dict(self.release(self.bundle()), abi=2)
+        package = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        candidate = dict(self.release(package), version="v0.5.10", abi=4, older=[bundled])
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            runtime = root / ".runtime"
+            archive = root / candidate["name"]
+            archive.write_bytes(package)
+            with (patch.object(install, "load_runtime_release", return_value=candidate),
+                  patch.object(install, "urlopen") as request):
+                destination = install.update_runtime(root, verify=unittest.mock.Mock(return_value=4))
+            self.assertEqual(destination, install.runtime_directory(runtime, candidate))
+            self.assertFalse(archive.exists())
+            request.assert_not_called()
+            selected, release = install.managed_runtime(runtime, candidate)
+            self.assertEqual((selected, release["version"], release["abi"]), (destination, "v0.5.10", 4))
+
+    def test_unknown_installed_version_and_saved_selection_are_ignored(self):
+        bundled = dict(self.release(self.bundle()), abi=2)
+        newer = dict(self.release(self.bundle("assets/qwen3vl-act-scales.safetensors")), version="v0.5.10", abi=4)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            runtime = install.runtime_directory(root / ".runtime", newer)
+            for name in install.required_runtime_files(newer):
+                file = runtime / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            (runtime / install.INSTALLED_RELEASE).write_text(json.dumps(newer), encoding="utf-8")
+            runtime_root = root / ".runtime"
+            install.activate_runtime(runtime_root, newer["version"])
+            self.assertIsNone(install.managed_runtime(runtime_root, bundled))
+            self.assertTrue(runtime.is_dir())
+
     def linux_bundle(self, *extras):
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as archive:
@@ -34,7 +175,7 @@ class RuntimeInstallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
             plugin = pathlib.Path(folder)
             linux = {**self.release(data), "name": "tela-linux-x86_64.tar.gz", "directory": "tela-v0.4.8-linux-x86_64"}
-            script = self.startup_script(plugin, {**self.release(b"windows"), "linux": linux})
+            script = self.startup_script(plugin, linux, platform_name="linux")
             (plugin / linux["name"]).write_bytes(data)
             with patch.object(sys, "platform", "linux"), patch("platform.machine", return_value="x86_64"):
                 runpy.run_path(str(script))
@@ -102,11 +243,11 @@ class RuntimeInstallTest(unittest.TestCase):
         return dict(version="v0.4.8", name="tela-windows-x86_64.zip",
                     url="https://example.test/tela.zip", sha256=hashlib.sha256(data).hexdigest())
 
-    def startup_script(self, plugin, release):
+    def startup_script(self, plugin, release, *, platform_name="win32"):
         source = pathlib.Path(install.__file__).parent
         for name in ("install.py", "prestartup_script.py"):
             shutil.copyfile(source / name, plugin / name)
-        (plugin / "runtime_release.json").write_text(json.dumps(release), encoding="utf-8")
+        (plugin / "runtime_release.json").write_text(json.dumps({platform_name: [release]}), encoding="utf-8")
         return plugin / "prestartup_script.py"
 
     def test_startup_installs_plugin_root_backup_without_network(self):
@@ -121,7 +262,7 @@ class RuntimeInstallTest(unittest.TestCase):
                 runpy.run_path(str(script))
             target = plugin / ".runtime" / ("tela-" + release["version"])
             self.assertTrue(install.is_complete(target))
-            self.assertEqual(archive.read_bytes(), data)
+            self.assertFalse(archive.exists())
             request.assert_not_called()
 
     def test_startup_without_backup_leaves_online_install_to_manager(self):
@@ -133,17 +274,21 @@ class RuntimeInstallTest(unittest.TestCase):
             self.assertFalse((plugin / ".runtime").exists())
             request.assert_not_called()
 
-    def test_startup_reports_bad_backup_and_continues(self):
+    def test_startup_keeps_archive_pending_official_verification(self):
         with tempfile.TemporaryDirectory() as folder, patch("urllib.request.urlopen") as request:
             plugin = pathlib.Path(folder)
             release = self.release(self.bundle())
             script = self.startup_script(plugin, release)
-            (plugin / release["name"]).write_bytes(b"incomplete ZIP")
+            archive = plugin / release["name"]
+            archive.write_bytes(b"unknown offline ZIP")
             message = io.StringIO()
-            with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"), redirect_stderr(message):
+            errors = io.StringIO()
+            with (patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"),
+                  redirect_stdout(message), redirect_stderr(errors)):
                 runpy.run_path(str(script))
-            self.assertIn("SHA-256", message.getvalue())
-            self.assertIn("restart ComfyUI", message.getvalue())
+            self.assertIn("not in this plugin's approved releases", message.getvalue())
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(archive.read_bytes(), b"unknown offline ZIP")
             request.assert_not_called()
 
     def test_fresh_install_downloads_and_repeat_reuses(self):
@@ -220,13 +365,109 @@ class RuntimeInstallTest(unittest.TestCase):
             self.assertTrue(install.is_complete(target))
             self.assertFalse((target / "bin" / "orphan.dll").exists())
 
-    def test_downloaded_archive_is_cached_after_successful_verification(self):
+    def test_downloaded_archive_is_removed_after_successful_installation(self):
         data = self.bundle()
         with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(data)):
             path = pathlib.Path(folder)
             release = self.release(data)
             install.install_runtime(path, release)
-            self.assertTrue((path / release["name"]).is_file())
+            self.assertFalse((path / release["name"]).exists())
+
+    def test_online_upgrade_preserves_unused_root_archive_but_cleans_known_cache(self):
+        older = self.bundle()
+        newer = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        old_release = self.release(older)
+        release = dict(self.release(newer), version="v0.5.1", abi=4, older=[old_release])
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen", return_value=io.BytesIO(newer)):
+            root = pathlib.Path(folder)
+            manual = root / release["name"]
+            manual.write_bytes(older)
+            runtime = root / ".runtime"
+            runtime.mkdir()
+            cached = runtime / release["name"]
+            cached.write_bytes(older)
+            destination = install.install_runtime(runtime, release, offline_archive=manual)
+            self.assertTrue((destination / "assets/qwen3vl-act-scales.safetensors").is_file())
+            self.assertEqual(manual.read_bytes(), older)
+            self.assertFalse(cached.exists())
+
+    def test_unapproved_newer_archive_is_preserved_offline(self):
+        older = self.bundle()
+        newer = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        candidate = dict(self.release(newer), version="v0.5.1", abi=4)
+        release = dict(self.release(older), abi=2)
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen") as request:
+            root = pathlib.Path(folder)
+            archive = root / release["name"]
+            archive.write_bytes(newer)
+            runtime = root / ".runtime"
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertIsNone(install.install_runtime(runtime, release, offline_archive=archive, offline_only=True))
+            self.assertEqual(archive.read_bytes(), newer)
+            self.assertFalse(install.runtime_directory(runtime, candidate).exists())
+            self.assertIn("approved releases", output.getvalue())
+            request.assert_not_called()
+
+    def test_offline_abi2_archive_can_restore_legacy_runtime_when_abi4_is_default(self):
+        older = self.bundle()
+        newer = self.bundle("assets/qwen3vl-act-scales.safetensors")
+        legacy = dict(self.release(older), abi=2)
+        release = dict(self.release(newer), version="v0.5.1", abi=4, older=[legacy])
+        with tempfile.TemporaryDirectory() as folder, patch.object(install, "urlopen") as request:
+            root = pathlib.Path(folder)
+            archive = root / release["name"]
+            archive.write_bytes(older)
+            runtime = root / ".runtime"
+            destination = install.install_runtime(runtime, release, offline_archive=archive, offline_only=True)
+            self.assertEqual(destination, install.runtime_directory(runtime, legacy))
+            self.assertTrue(install.is_complete(destination))
+            self.assertFalse(archive.exists())
+            request.assert_not_called()
+
+    def test_archive_locked_after_extraction_leaves_a_usable_runtime(self):
+        data = self.bundle()
+        release = self.release(data)
+        with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()) as stderr:
+            root = pathlib.Path(folder)
+            manual = root / release["name"]
+            manual.write_bytes(data)
+            original = pathlib.Path.unlink
+
+            def unlink(path, *args, **kwargs):
+                if path == manual:
+                    raise PermissionError("WinError 32")
+                return original(path, *args, **kwargs)
+
+            with patch.object(pathlib.Path, "unlink", unlink):
+                destination = install.install_runtime(root / ".runtime", release, offline_archive=manual, offline_only=True)
+            self.assertTrue(install.is_complete(destination))
+            self.assertTrue(manual.is_file())
+            self.assertIn(str(manual), stderr.getvalue())
+
+    def test_install_retries_temporary_windows_directory_lock(self):
+        data = self.bundle()
+        release = self.release(data)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root / release["name"]
+            archive.write_bytes(data)
+            runtime = root / ".runtime"
+            rename = pathlib.Path.rename
+            attempts = []
+
+            def locked_once(path, destination):
+                attempts.append(path)
+                if len(attempts) == 1:
+                    error = PermissionError("staging directory still in use")
+                    error.winerror = 5
+                    raise error
+                return rename(path, destination)
+
+            with patch.object(pathlib.Path, "rename", locked_once):
+                destination = install.install_runtime(runtime, release, offline_archive=archive, offline_only=True)
+            self.assertEqual(len(attempts), 2)
+            self.assertTrue(install.is_complete(destination))
+            self.assertFalse(archive.exists())
 
 
 if __name__ == "__main__":

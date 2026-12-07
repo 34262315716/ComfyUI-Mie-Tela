@@ -1,6 +1,6 @@
 """Run a separate Tela refinement pass from an upscaled H3 latent."""
+
 from pathlib import Path
-import tempfile
 
 import folder_paths
 from comfy import model_management
@@ -8,13 +8,14 @@ from comfy_api.latest import io
 from safetensors.torch import load_file, save_file
 
 from .backend import (
-    LoRA, ensure_temp_root, find_executable, prepare_vram_for_subprocess, run_output_process, tela_subprocess_env,
+    LoRA, allocate_comfy_task_directory, find_executable, prepare_vram_for_subprocess, run_output_process,
+    tela_subprocess_env,
 )
-from .nodes import MISSING_CHECKPOINT, checkpoint_names, lora_names
+from .nodes import MISSING_CHECKPOINT, TelaRuntimeNode, checkpoint_names, lora_names
 from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
 
 
-class TelaRefineLatent(io.ComfyNode):
+class TelaRefineLatent(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
@@ -46,20 +47,20 @@ class TelaRefineLatent(io.ComfyNode):
             raise ValueError("Select a MiniMax H3 checkpoint for Tela refinement.")
         loras = ()
         if lora != "none" and lora_strength:
-            loras = (LoRA(Path(folder_paths.get_full_path_or_raise("loras", lora)), lora_strength),)
+            lora_path = Path(folder_paths.get_full_path_or_raise("loras", lora)).resolve()
+            loras = (LoRA(lora_path, lora_strength),)
         sigmas = simple_refine_sigmas(steps, denoise)
         return io.NodeOutput(refine_latent(video, audio, positive, checkpoint, loras, "euler", sigmas, seed, vram_budget))
 
 
 def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget, video_shift=VIDEO_SHIFT):
     executable = find_executable()
-    checkpoint_path = folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)
-    temp_root = ensure_temp_root(folder_paths.get_temp_directory())
-    work = Path(tempfile.mkdtemp(prefix="mie-tela-refine-", dir=temp_root))
+    checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
+    work = allocate_comfy_task_directory("mie-tela-refine-")
     request_path = work / "request.safetensors"
     output = work / "refined.safetensors"
     command = [
-        str(executable), "render", "--request", str(request_path), "-o", str(output),
+        str(executable), "render", "--request", request_path.name, "-o", output.name,
         "--checkpoint", str(checkpoint_path), "--audio", "none", "--preview", "off",
         "--vram-budget", vram_budget, "--lora", "none",
     ]
@@ -70,7 +71,7 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
         save_file(build_request(video, audio, positive, sigmas, seed, sampler, video_shift), request_path)
         prepare_vram_for_subprocess(model_management)
         run_output_process(command, output, model_management.throw_exception_if_processing_interrupted,
-                           "a refined H3 latent", env=tela_subprocess_env(executable))
+                           "a refined H3 latent", env=tela_subprocess_env(executable), cwd=work)
         refined = load_file(output)["video"].unsqueeze(0)
         if refined.shape != video.shape:
             raise RuntimeError(f"Tela returned latent shape {tuple(refined.shape)}, expected {tuple(video.shape)}.")

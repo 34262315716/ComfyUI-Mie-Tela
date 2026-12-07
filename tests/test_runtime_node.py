@@ -4,10 +4,13 @@ import os
 import pathlib
 import posixpath
 import sys
+import threading
 import tempfile
 import types
 import unittest
 from unittest.mock import Mock, patch
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "tests") not in sys.path:
@@ -19,6 +22,43 @@ if "aiohttp" not in sys.modules:
     aiohttp = types.ModuleType("aiohttp")
     aiohttp.web = types.SimpleNamespace(StreamResponse=Mock)
     sys.modules["aiohttp"] = aiohttp
+
+
+class RuntimeUpdateStreamTest(unittest.IsolatedAsyncioTestCase):
+    async def test_update_continues_after_disconnect_and_check_rejoins(self):
+        runtime_node = load_plugin_module("runtime_node")
+        release = threading.Event()
+
+        def update(report):
+            report({"event": "progress", "phase": "extract"})
+            if not release.wait(4):
+                raise RuntimeError("test waited too long for reconnect")
+            report({"event": "progress", "phase": "verify"})
+            return {"runtime_ready": True, "status": "Tela updated"}
+
+        app = web.Application()
+        app.router.add_post("/runtime", runtime_node.check_runtime_endpoint)
+        with (patch.object(runtime_node, "UPDATE_HEARTBEAT", .01),
+              patch.object(runtime_node, "update_runtime_status", side_effect=update) as operation,
+              patch.object(runtime_node, "check_runtime_status", return_value={"runtime_ready": True, "status": "old version"})):
+            async with TestClient(TestServer(app)) as client:
+                first = await client.post("/runtime?action=update")
+                try:
+                    while (await first.content.readline()).find(b"extract") < 0:
+                        if first.content.at_eof():
+                            self.fail("update stream ended before extraction")
+                    self.assertIn(b"heartbeat", await first.content.readline())
+                    first.close()
+                    second = await client.post("/runtime")
+                    joined = await second.content.readline()
+                    self.assertIn(b"extract", joined)
+                    release.set()
+                    self.assertIn("Tela updated", await second.text())
+                    status = await client.post("/runtime?action=status")
+                    self.assertIn("Tela updated", await status.text())
+                    operation.assert_called_once()
+                finally:
+                    release.set()
 
 
 class RuntimeNodeTest(unittest.TestCase):
@@ -63,7 +103,7 @@ class RuntimeNodeTest(unittest.TestCase):
             lib_dir.mkdir()
             (lib_dir / "libh3.so").write_bytes(b"so")
             with patch.object(runtime_node, "find_executable", return_value=exe), \
-                 patch.object(runtime_node.sys, "platform", "linux"):
+                 patch.object(sys, "platform", "linux"):
                 result = runtime_node.check_runtime_status()
                 self.assertFalse(result["runtime_ready"])
                 self.assertIn("vocab.json", result["status"])
@@ -86,8 +126,10 @@ class RuntimeNodeTest(unittest.TestCase):
             exe = root / "bin" / "tela.exe"
             with patch.dict(os.environ, {"TELA_EXECUTABLE": str(exe)}), \
                  patch.object(runtime_node, "find_executable", return_value=exe), \
-                 patch.object(runtime_node.sys, "platform", "win32"), \
-                 patch.object(runtime_node, "probe_tela_runtime", return_value={"name": "RTX 5080"}):
+                 patch.object(sys, "platform", "win32"), \
+                 patch.object(runtime_node, "probe_tela_runtime", return_value={
+                     "name": "RTX 5080", "abi_version": 2, "version": "0.4.8", "library": str(exe.with_name("h3.dll")),
+                 }):
                 result = runtime_node.check_runtime_status()
                 self.assertTrue(result["runtime_ready"])
 
@@ -109,7 +151,7 @@ class RuntimeNodeTest(unittest.TestCase):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.touch()
-            with patch.object(runtime_node.sys, "platform", "linux"):
+            with patch.object(sys, "platform", "linux"):
                 runtime_node._verify_runtime_files(root / "tela", managed_root=None)
 
     def test_prompt_names_match_installed_paths_in_both_directions(self):

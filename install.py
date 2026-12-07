@@ -1,15 +1,20 @@
-"""ComfyUI Manager post-install hook for the pinned official Tela runtime."""
+"""Install or update an official Tela runtime for ComfyUI."""
 
+import argparse
 import hashlib
 import json
+import os
 import platform
 from pathlib import Path, PurePosixPath
 import posixpath
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import sleep
 from urllib.request import urlopen
 import zipfile
 
@@ -32,41 +37,134 @@ REQUIRED_LINUX_FILES = ("bin/tela", "lib/libh3.so", *REQUIRED_COMMON_FILES)
 
 CHUNK_SIZE = 4 * 1024 * 1024
 PROGRESS_INTERVAL = 64 * 1024 * 1024
+INSTALLED_RELEASE = "mie-tela-release.json"
+ACTIVE_RELEASE = "mie-tela-active.json"
 
 
 def load_runtime_release(root):
     if sys.platform not in {"win32", "linux"} or platform.machine().lower() not in {"amd64", "x86_64"}:
         return None
-    release = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
-    if sys.platform == "linux":
-        return {"version": release["version"], **release["linux"]}
-    return release
+    manifest = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
+    releases = sorted(manifest.get(sys.platform, ()), key=lambda item: version_key(item["version"]), reverse=True)
+    if not releases:
+        return None
+    latest, *older = releases
+    return {**latest, "older": older}
 
 
 def runtime_directory(runtime_root, release):
     return runtime_root / release.get("directory", f"tela-{release['version']}")
 
 
+def approved_runtime_releases(release):
+    return (release, *release.get("older", ()))
+
+
+def version_key(version):
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(map(int, match.groups())) if match else ()
+
+
+def installed_runtimes(runtime_root, bundled):
+    installed = {}
+    for release in approved_runtime_releases(bundled):
+        directory = runtime_directory(runtime_root, release)
+        if is_complete(directory, required_runtime_files(release)):
+            installed.setdefault(release["version"], (directory, release))
+    return installed
+
+
+def runtime_selection(runtime_root):
+    try:
+        selection = json.loads((runtime_root / ACTIVE_RELEASE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return selection if isinstance(selection, dict) else {}
+
+
+def selected_runtime(installed, selection):
+    version = selection.get("active")
+    if isinstance(version, str) and version in installed:
+        return installed[version]
+    return next(iter(installed.values()), None)
+
+
+def managed_runtime(runtime_root, bundled):
+    return selected_runtime(installed_runtimes(runtime_root, bundled), runtime_selection(runtime_root))
+
+
+def previous_runtime(installed, selection):
+    current = selected_runtime(installed, selection)
+    if current is None:
+        return None
+    previous = selection.get("previous")
+    older = [version for version in installed if version_key(version) < version_key(current[1]["version"])]
+    if previous in older:
+        return installed[previous]
+    return installed[older[0]] if older else None
+
+
+def activate_runtime(runtime_root, version, previous=None):
+    file = NamedTemporaryFile(mode="w", encoding="utf-8", dir=runtime_root, prefix="active-", delete=False)
+    temporary = Path(file.name)
+    try:
+        with file:
+            json.dump({"active": version, "previous": previous}, file)
+        temporary.replace(runtime_root / ACTIVE_RELEASE)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def rollback_runtime(root, *, verify=None):
+    bundled = load_runtime_release(root)
+    if bundled is None:
+        raise RuntimeError("Managed Tela runtimes are available on Windows and Linux x86_64.")
+    runtime_root = root / ".runtime"
+    previous = previous_runtime(installed_runtimes(runtime_root, bundled), runtime_selection(runtime_root))
+    if previous is None:
+        raise RuntimeError("No previous Tela version is installed.")
+    directory, release = previous
+    if verify is not None:
+        verify(directory, release)
+    activate_runtime(runtime_root, release["version"])
+    return directory
+
+
 def is_complete(directory, required=REQUIRED_WINDOWS_FILES):
     return all((directory / name).is_file() for name in required)
 
 
-def matches_checksum(path, expected):
+def required_runtime_files(release):
+    linux = release["name"].endswith(".tar.gz")
+    files = REQUIRED_LINUX_FILES if linux else REQUIRED_WINDOWS_FILES
+    if release.get("abi") == 4:
+        files += ("assets/qwen3vl-act-scales.safetensors",)
+    return files
+
+
+def archive_sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as source:
         while chunk := source.read(CHUNK_SIZE):
             digest.update(chunk)
-    return digest.hexdigest() == expected
+    return digest.hexdigest()
 
 
-def download_archive(url, path):
+def matches_checksum(path, expected):
+    return archive_sha256(path) == expected
+
+
+def download_archive(url, path, on_progress=None):
     print(f"[Mie-Tela] Downloading {url}", flush=True)
     with urlopen(url, timeout=60) as response, path.open("wb") as target:
         received = 0
         next_progress = PROGRESS_INTERVAL
+        total = int(response.headers.get("Content-Length", 0)) if on_progress else 0
         while chunk := response.read(CHUNK_SIZE):
             target.write(chunk)
             received += len(chunk)
+            if on_progress:
+                on_progress({"event": "progress", "phase": "download", "received": received, "total": total})
             if received >= next_progress:
                 print(f"[Mie-Tela] Downloaded {received // (1024 * 1024)} MiB", flush=True)
                 next_progress += PROGRESS_INTERVAL
@@ -101,10 +199,24 @@ def extract_tar_links(members, destination):
             path.symlink_to(link)
 
 
-def extract_archive(archive, destination):
+def extract_archive(archive, destination, on_progress=None):
+    extracted = 0
+    total = 0
+
+    def write_member(incoming, target):
+        nonlocal extracted
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with incoming, target.open("wb") as outgoing:
+            while chunk := incoming.read(CHUNK_SIZE):
+                outgoing.write(chunk)
+                extracted += len(chunk)
+                if on_progress:
+                    on_progress({"event": "progress", "phase": "extract", "received": extracted, "total": total})
+
     if archive.name.endswith(".tar.gz"):
         with tarfile.open(archive, "r:gz") as source:
             members = source.getmembers()
+            total = sum(entry.size for entry in members if entry.isfile())
             for entry in members:
                 validate_archive_path(entry.name)
                 if not (entry.issym() or entry.isfile() or entry.isdir()):
@@ -116,61 +228,95 @@ def extract_archive(archive, destination):
                 if entry.isdir():
                     target.mkdir(parents=True, exist_ok=True)
                 else:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with source.extractfile(entry) as incoming, target.open("wb") as outgoing:
-                        shutil.copyfileobj(incoming, outgoing)
+                    write_member(source.extractfile(entry), target)
                     target.chmod(0o755 if entry.mode & 0o111 else 0o644)
             extract_tar_links(members, destination)
         return
     with zipfile.ZipFile(archive) as source:
-        for entry in source.infolist():
+        members = source.infolist()
+        total = sum(entry.file_size for entry in members if not entry.is_dir())
+        for entry in members:
             name = entry.filename
             validate_archive_path(name)
             mode = entry.external_attr >> 16
             if stat.S_ISLNK(mode):
                 raise RuntimeError(f"Invalid Tela archive entry: {name}")
-        source.extractall(destination)
+        for entry in members:
+            target = destination / entry.filename
+            if entry.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                write_member(source.open(entry), target)
 
 
-def install_runtime(runtime_root, release, *, offline_archive=None, offline_only=False):
+def discard_archive(archive):
+    try:
+        archive.unlink(missing_ok=True)
+    except OSError as error:
+        print(f"[Mie-Tela] Could not remove {archive}: {error}", file=sys.stderr, flush=True)
+
+
+def discard_cached_archive(cached, releases):
+    try:
+        if cached.is_file() and archive_sha256(cached) in {item["sha256"] for item in releases}:
+            discard_archive(cached)
+    except OSError as error:
+        print(f"[Mie-Tela] Could not verify the archive for cleanup at {cached}: {error}", file=sys.stderr, flush=True)
+
+
+def install_runtime(runtime_root, release, *, offline_archive=None, offline_only=False, verify=None, on_progress=None):
     runtime_root.mkdir(parents=True, exist_ok=True)
+    known = approved_runtime_releases(release)
+    cached = runtime_root / release["name"]
     destination = runtime_directory(runtime_root, release)
-    linux = release["name"].endswith(".tar.gz")
-    required = REQUIRED_LINUX_FILES if linux else REQUIRED_WINDOWS_FILES
-    archive_type = "tar.gz" if linux else "ZIP"
+    required = required_runtime_files(release)
     if is_complete(destination, required):
+        discard_cached_archive(cached, known)
         print(f"[Mie-Tela] Runtime already prepared: {destination}", flush=True)
         return destination
 
-    with TemporaryDirectory(prefix="install-", dir=runtime_root) as scratch:
+    with TemporaryDirectory(prefix="install-", dir=runtime_root, ignore_cleanup_errors=True) as scratch:
         work = Path(scratch)
-        cached = runtime_root / release["name"]
-        downloaded = False
+        archive = None
         if offline_archive is not None and offline_archive.is_file():
-            archive = offline_archive
-            if not matches_checksum(archive, release["sha256"]):
-                raise RuntimeError(f"Backup {archive_type} failed the SHA-256 check for Tela {release['version']}: {archive}")
-            print(f"[Mie-Tela] Using verified backup {archive_type}: {archive}", flush=True)
-        elif offline_only:
-            return None
-        elif cached.is_file() and matches_checksum(cached, release["sha256"]):
+            checksum = archive_sha256(offline_archive)
+            previous = next((item for item in known[1:] if item["sha256"] == checksum), None)
+            if checksum == release["sha256"]:
+                archive = offline_archive
+            elif previous is not None:
+                if offline_only:
+                    return install_runtime(runtime_root, previous, offline_archive=offline_archive, offline_only=True,
+                                           verify=verify, on_progress=on_progress)
+                print(f"[Mie-Tela] Keeping the offline archive for Tela {previous['version']}: {offline_archive}", flush=True)
+            else:
+                if not offline_only:
+                    raise RuntimeError(f"Backup archive failed the SHA-256 check for Tela {release['version']}: {offline_archive}")
+                print(f"[Mie-Tela] Keeping unverified archive: {offline_archive}. Its SHA-256 is not in this plugin's approved releases.", flush=True)
+
+        if archive is None and cached.is_file() and matches_checksum(cached, release["sha256"]):
             archive = cached
-            print(f"[Mie-Tela] Using verified cached archive: {archive}", flush=True)
-        else:
+        if archive is None:
+            if offline_only:
+                return None
             archive = work / release["name"]
-            download_archive(release["url"], archive)
+            download_archive(release["url"], archive, on_progress)
             if not matches_checksum(archive, release["sha256"]):
                 raise RuntimeError("Tela archive SHA-256 does not match the official release.")
-            downloaded = True
+        else:
+            print(f"[Mie-Tela] Using verified archive: {archive}", flush=True)
 
         staged = work / "runtime"
         print("[Mie-Tela] SHA-256 verified. Extracting Tela runtime.", flush=True)
-        extract_archive(archive, staged)
+        if on_progress:
+            on_progress({"event": "progress", "phase": "extract"})
+        extract_archive(archive, staged, on_progress)
         if not is_complete(staged, required):
-            raise RuntimeError(f"The verified Tela {archive_type} is missing required runtime or tokenizer files.")
-
-        if downloaded:
-            archive.replace(cached)
+            raise RuntimeError("The verified Tela archive is missing required runtime or tokenizer files.")
+        if verify is not None:
+            if on_progress:
+                on_progress({"event": "progress", "phase": "verify"})
+            release = record_verified_runtime(staged, release, verify)
+            required = required_runtime_files(release)
 
         if destination.exists() and not is_complete(destination, required):
             if destination.is_dir() and not destination.is_symlink():
@@ -178,16 +324,111 @@ def install_runtime(runtime_root, release, *, offline_archive=None, offline_only
             else:
                 destination.unlink()
 
-        try:
-            staged.rename(destination)
-        except OSError:
-            if not is_complete(destination, required):
-                raise
+        publish_runtime(staged, destination, required)
+        discard_archive(archive)
+        if cached != archive:
+            discard_cached_archive(cached, known)
         print(f"[Mie-Tela] Runtime ready: {destination}", flush=True)
         return destination
 
 
-def main(*, offline_only=False):
+def publish_runtime(staged, destination, required):
+    # Windows scans or releases native DLLs asynchronously after the verifier exits.
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.6, 3.2, None):
+        try:
+            staged.rename(destination)
+            return
+        except OSError as error:
+            if is_complete(destination, required):
+                return
+            if delay is None or getattr(error, "winerror", None) not in (5, 32):
+                raise
+            sleep(delay)
+
+
+def record_verified_runtime(directory, release, verify):
+    abi = verify(directory, release)
+    if release.get("abi", abi) != abi:
+        raise RuntimeError(f"Tela {release['version']} reported H3 ABI {abi}. The approved ABI is {release['abi']}.")
+    release = {**release, "abi": abi}
+    if not is_complete(directory, required_runtime_files(release)):
+        raise RuntimeError("The verified Tela archive is missing files required by its H3 ABI.")
+    (directory / INSTALLED_RELEASE).write_text(json.dumps(release), encoding="utf-8")
+    return release
+
+
+def verify_runtime(staged, release):
+    windows = sys.platform == "win32"
+    exe = staged / "bin" / ("tela.exe" if windows else "tela")
+    library = staged / ("bin/h3.dll" if windows else "lib/libh3.so")
+    env = os.environ.copy()
+    if not windows:
+        previous = env.get("LD_LIBRARY_PATH")
+        env["LD_LIBRARY_PATH"] = str(library.parent) + (f":{previous}" if previous else "")
+    options = dict(capture_output=True, encoding="utf-8", errors="replace", timeout=15, env=env,
+                   creationflags=subprocess.CREATE_NO_WINDOW if windows else 0)
+    worker = Path(__file__).resolve().with_name("latent_worker.py")
+    try:
+        native = subprocess.run([sys.executable, str(worker), "--verify-abi", str(library)], **options)
+        if native.returncode:
+            message = native.stderr.strip().splitlines()
+            raise RuntimeError(message[-1] if message else f"H3 library probe exited with {native.returncode}.")
+        abi = int(native.stdout.strip())
+        cli = subprocess.run([str(exe), "--version"], **options)
+        help_result = subprocess.run([str(exe), "--help"], **options)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"Could not verify Tela {release['version']}: {error}") from error
+    version = re.fullmatch(r"sfumato tela (\S+) \(abi v(\d+)\)", cli.stdout.strip())
+    if cli.returncode or not version or (f"v{version[1]}", int(version[2])) != (release["version"], abi):
+        raise RuntimeError("The Tela executable version or ABI does not match the downloaded release and library.")
+    if abi != release.get("abi", abi):
+        raise RuntimeError(f"Tela {release['version']} reported H3 ABI {abi}. The approved ABI is {release['abi']}.")
+    help_text = help_result.stdout + help_result.stderr
+    required = ("render --request", "--first-frame", "--last-frame", "--audio", "--lora", "--quant", "--vram-budget", "--window-frames")
+    missing = [option for option in required if option not in help_text]
+    if help_result.returncode or missing:
+        raise RuntimeError("Tela CLI compatibility check failed: " + (", ".join(missing) or f"help exited with {help_result.returncode}"))
+    return abi
+
+
+def update_runtime(root, *, on_progress=None, allow_offline_recovery=False, verify=verify_runtime):
+    latest = load_runtime_release(root)
+    if latest is None:
+        raise RuntimeError("Automatic runtime setup is available on Windows and Linux x86_64.")
+    runtime_root = root / ".runtime"
+    if on_progress:
+        on_progress({"event": "progress", "phase": "release"})
+    installed_versions = installed_runtimes(runtime_root, latest)
+    selection = runtime_selection(runtime_root)
+    current = selected_runtime(installed_versions, selection)
+    best = installed_versions.get(latest["version"])
+    if best is not None:
+        if best != current:
+            verify(best[0], best[1])
+            activate_runtime(runtime_root, best[1]["version"], current[1]["version"] if current else None)
+        print(f"[Mie-Tela] Runtime is up to date: {best[0]}", flush=True)
+        return best[0]
+    previous = current[1]["version"] if current else None
+    if previous and selection.get("active") != previous:
+        activate_runtime(runtime_root, previous, selection.get("previous"))
+    offline = root / latest["name"]
+    checksum = archive_sha256(offline) if offline.is_file() else None
+    try:
+        installed = install_runtime(runtime_root, latest, offline_archive=offline if checksum == latest["sha256"] else None,
+                                    verify=verify, on_progress=on_progress)
+    except (OSError, RuntimeError) as error:
+        recovery = next((item for item in latest.get("older", ()) if checksum == item["sha256"]), None)
+        if not allow_offline_recovery or current or recovery is None:
+            raise
+        print(f"[Mie-Tela] Tela {latest['version']} could not be installed: {error}. Using the approved local {recovery['version']} archive.", flush=True)
+        latest = recovery
+        installed = install_runtime(runtime_root, latest, offline_archive=offline, offline_only=True,
+                                    verify=verify, on_progress=on_progress)
+    activate_runtime(runtime_root, latest["version"], previous)
+    return installed
+
+
+def main(*, offline_only=False, update=False):
     root = Path(__file__).resolve().parent
     release = load_runtime_release(root)
     if release is None:
@@ -197,12 +438,17 @@ def main(*, offline_only=False):
 
     offline_archive = root / release["name"]
     runtime_root = root / ".runtime"
-    if offline_only:
-        required = REQUIRED_LINUX_FILES if sys.platform == "linux" else REQUIRED_WINDOWS_FILES
-        if not offline_archive.is_file() or is_complete(runtime_directory(runtime_root, release), required):
-            return 0
+    if offline_only and not (offline_archive.is_file() or (runtime_root / release["name"]).is_file()):
+        return 0
+    if not update and (current := managed_runtime(runtime_root, release)) is not None:
+        if not offline_only:
+            print(f"[Mie-Tela] Keeping installed Tela {current[1]['version']}. Use Update Tela or install.py --update to update it.", flush=True)
+        return 0
     try:
-        install_runtime(runtime_root, release, offline_archive=offline_archive, offline_only=offline_only)
+        if offline_only:
+            install_runtime(runtime_root, release, offline_archive=offline_archive, offline_only=True)
+        else:
+            update_runtime(root, allow_offline_recovery=not update)
     except Exception as error:
         print(f"[Mie-Tela] Runtime setup failed: {error}", file=sys.stderr, flush=True)
         print(
@@ -216,4 +462,6 @@ def main(*, offline_only=False):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update", action="store_true", help="Install and activate the latest approved Tela release.")
+    sys.exit(main(update=parser.parse_args().update))

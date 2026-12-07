@@ -1,23 +1,30 @@
-"""Read-only check for the installed Tela runtime and CUDA device."""
+"""Check or update the Tela runtime on the ComfyUI server."""
 
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 import sys
-from threading import Event
+from threading import Event, Lock
 
 from aiohttp import web
 from comfy_api.latest import io
 from server import PromptServer
 
 from .backend import find_executable, find_h3_library, probe_tela_runtime, runtime_root
-from .install import REQUIRED_LINUX_FILES, REQUIRED_WINDOWS_FILES, load_runtime_release, runtime_directory
+from .install import (
+    installed_runtimes, load_runtime_release, previous_runtime, required_runtime_files, rollback_runtime,
+    runtime_directory, runtime_selection, update_runtime, verify_runtime,
+)
 from .nodes import normalize_prompt_model_paths
 
 
 logger = logging.getLogger(__name__)
 _registered_servers: set[int] = set()
+_runtime_update_lock = Lock()
+_runtime_job = None
+UPDATE_HEARTBEAT = 15
 
 COMMON_RUNTIME_ASSETS = (
     "assets/qwen2-tokenizer/vocab.json",
@@ -26,12 +33,14 @@ COMMON_RUNTIME_ASSETS = (
 )
 
 
-def _verify_runtime_files(executable: Path, managed_root: Path | None) -> None:
+def _verify_runtime_files(executable: Path, managed_root: Path | None, release=None, abi=None) -> None:
     runtime = runtime_root(executable)
     find_h3_library(executable)
     required = COMMON_RUNTIME_ASSETS
-    if managed_root is not None and runtime.resolve() == managed_root.resolve():
-        required = REQUIRED_WINDOWS_FILES if sys.platform == "win32" else REQUIRED_LINUX_FILES
+    if release is not None and managed_root is not None and runtime.resolve() == managed_root.resolve():
+        required = required_runtime_files(release)
+    elif abi == 4:
+        required = (*required, "assets/qwen3vl-act-scales.safetensors")
     missing = [name for name in required if not (runtime / name).is_file()]
     if missing:
         raise FileNotFoundError("Missing runtime files: " + ", ".join(missing))
@@ -46,18 +55,20 @@ def check_runtime_status(on_progress=None):
     managed_root = runtime_directory(root / ".runtime", release) if release is not None else None
     try:
         executable = find_executable()
-        _verify_runtime_files(executable, managed_root)
-    except FileNotFoundError as error:
+        _verify_runtime_files(executable, managed_root, release)
+    except (FileNotFoundError, RuntimeError) as error:
         result = {"runtime_ready": False, "status": str(error)}
         if release is not None:
-            result["download"] = {"official": release["url"], "archive": release["name"], "directory": str(root)}
+            result["download"] = {"official": release["url"],
+                                  "archive": release["name"], "directory": str(root)}
         return result
 
     if on_progress:
         on_progress({"event": "progress", "phase": "cuda"})
     try:
         gpu = probe_tela_runtime(executable)
-    except RuntimeError as error:
+        _verify_runtime_files(executable, managed_root, release, abi=gpu["abi_version"])
+    except (RuntimeError, FileNotFoundError) as error:
         return {"runtime_ready": False, "status": str(error)}
 
     summary = gpu.get("name") or "NVIDIA CUDA device"
@@ -65,27 +76,142 @@ def check_runtime_status(on_progress=None):
     total = gpu.get("vram_total_mb")
     if isinstance(free, int) and isinstance(total, int) and total:
         summary += f" · {free / 1024:.1f} / {total / 1024:.1f} GiB VRAM free"
-    lines = [f"Runtime ready: {executable}", summary, "H3 ABI 2 · CUDA initialized."]
+    lines = [f"Runtime ready: {executable}", summary,
+             f"Tela {gpu.get('version') or 'unknown version'} · H3 ABI {gpu['abi_version']} · CUDA initialized.",
+             f"H3 library: {gpu['library']}"]
     if gpu.get("support") == "untested":
         lines.append("Tela reports this GPU architecture as untested.")
-    return {"runtime_ready": True, "summary": summary, "status": "\n".join(lines)}
+    result = {"runtime_ready": True, "summary": summary, "status": "\n".join(lines)}
+    if release is not None and not os.environ.get("TELA_EXECUTABLE"):
+        runtime_dir = root / ".runtime"
+        previous = previous_runtime(installed_runtimes(runtime_dir, release), runtime_selection(runtime_dir))
+        if previous is not None:
+            result["previous_version"] = previous[1]["version"]
+    return result
 
 
-async def check_runtime_endpoint(request):
+def verify_managed_runtime(directory, release, on_progress):
+    abi = verify_runtime(directory, release)
+    executable = directory / "bin" / ("tela.exe" if sys.platform == "win32" else "tela")
+    on_progress({"event": "progress", "phase": "cuda"})
+    probe_tela_runtime(executable)
+    return abi
+
+
+def update_runtime_status(on_progress):
+    if os.environ.get("TELA_EXECUTABLE"):
+        raise RuntimeError("TELA_EXECUTABLE selects a manually managed runtime. Point it to an approved Tela version or remove the override to use managed updates.")
+    if not _runtime_update_lock.acquire(blocking=False):
+        raise RuntimeError("A Tela update is already running on this ComfyUI server.")
+    try:
+        update_runtime(Path(__file__).resolve().parent, on_progress=on_progress,
+                       verify=lambda directory, release: verify_managed_runtime(directory, release, on_progress))
+        return check_runtime_status(on_progress)
+    finally:
+        _runtime_update_lock.release()
+
+
+def rollback_runtime_status(on_progress):
+    if os.environ.get("TELA_EXECUTABLE"):
+        raise RuntimeError("TELA_EXECUTABLE selects a manually managed runtime. Remove the override to switch managed runtimes.")
+    if not _runtime_update_lock.acquire(blocking=False):
+        raise RuntimeError("A Tela update is already running on this ComfyUI server.")
+    try:
+        rollback_runtime(Path(__file__).resolve().parent,
+                         verify=lambda directory, release: verify_managed_runtime(directory, release, on_progress))
+        return check_runtime_status(on_progress)
+    finally:
+        _runtime_update_lock.release()
+
+
+class RuntimeJob:
+    def __init__(self, action, operation):
+        self.action = action
+        self.event = {"event": "progress", "phase": "release" if action == "update" else "rollback"}
+        self.changed = asyncio.Event()
+        self.task = asyncio.create_task(self.run(operation))
+
+    @property
+    def running(self):
+        return self.event["event"] == "progress" and not self.task.done()
+
+    def publish(self, event):
+        self.event = event
+        self.changed.set()
+        self.changed = asyncio.Event()
+
+    async def run(self, operation):
+        loop = asyncio.get_running_loop()
+
+        def report(event):
+            loop.call_soon_threadsafe(self.publish, event)
+
+        logger.info("Tela runtime %s started", self.action)
+        try:
+            result = await asyncio.to_thread(operation, report)
+        except (RuntimeError, OSError) as error:
+            logger.warning("Tela runtime %s failed: %s", self.action, error)
+            self.publish({"event": "error", "status": str(error)})
+        except Exception:
+            logger.exception("Tela runtime %s failed", self.action)
+            self.publish({"event": "error", "status": f"Runtime {self.action} failed. See the ComfyUI server log."})
+        else:
+            logger.info("Tela runtime %s completed (ready=%s)", self.action, result["runtime_ready"])
+            self.publish({"event": "result", **result})
+
+    async def stream(self, request):
+        response = await runtime_stream(request)
+        try:
+            while True:
+                event, changed = self.event, self.changed
+                await response.write((json.dumps(event) + "\n").encode("utf-8"))
+                if event["event"] != "progress":
+                    break
+                while not changed.is_set():
+                    try:
+                        await asyncio.wait_for(changed.wait(), UPDATE_HEARTBEAT)
+                    except asyncio.TimeoutError:
+                        await response.write(b'{"event":"heartbeat"}\n')
+        except ConnectionResetError:
+            logger.info("Tela runtime %s client disconnected", self.action)
+        return response
+
+
+async def runtime_stream(request):
     response = web.StreamResponse(headers={
         "Content-Type": "application/x-ndjson",
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
     })
     await response.prepare(request)
+    return response
+
+
+async def check_runtime_endpoint(request):
+    global _runtime_job
+    action = request.query.get("action")
+    if action == "status" and _runtime_job is not None:
+        return await _runtime_job.stream(request)
+    if _runtime_job is not None and _runtime_job.running:
+        if action in ("update", "rollback") and action != _runtime_job.action:
+            return web.json_response({"status": "Wait for the current Tela operation to finish."}, status=409)
+        return await _runtime_job.stream(request)
+    if action in ("update", "rollback"):
+        operation = update_runtime_status if action == "update" else rollback_runtime_status
+        _runtime_job = RuntimeJob(action, operation)
+        return await _runtime_job.stream(request)
+
+    response = await runtime_stream(request)
+    label = "check"
+    timeout = 30
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
     stopped = Event()
-    logger.info("Tela runtime check started")
+    logger.info("Tela runtime %s started", label)
 
     def report(event):
         if stopped.is_set():
-            raise InterruptedError("The runtime check request ended.")
+            raise InterruptedError(f"The runtime {label} request ended.")
         loop.call_soon_threadsafe(events.put_nowait, event)
 
     async def inspect():
@@ -93,27 +219,30 @@ async def check_runtime_endpoint(request):
             result = await asyncio.to_thread(check_runtime_status, report)
         except InterruptedError:
             if not stopped.is_set():
-                events.put_nowait({"event": "error", "status": "Runtime check was interrupted."})
+                events.put_nowait({"event": "error", "status": f"Runtime {label} was interrupted."})
+        except (RuntimeError, OSError) as error:
+            logger.warning("Tela runtime %s failed: %s", label, error)
+            events.put_nowait({"event": "error", "status": str(error)})
         except Exception:
-            logger.exception("Tela runtime check failed")
-            events.put_nowait({"event": "error", "status": "Runtime check failed. See the ComfyUI server log."})
+            logger.exception("Tela runtime %s failed", label)
+            events.put_nowait({"event": "error", "status": f"Runtime {label} failed. See the ComfyUI server log."})
         else:
-            logger.info("Tela runtime check completed (ready=%s)", result["runtime_ready"])
+            logger.info("Tela runtime %s completed (ready=%s)", label, result["runtime_ready"])
             events.put_nowait({"event": "result", **result})
 
     worker = asyncio.create_task(inspect())
     try:
         while True:
             try:
-                event = await asyncio.wait_for(events.get(), timeout=30)
+                event = await asyncio.wait_for(events.get(), timeout=timeout)
             except asyncio.TimeoutError:
-                logger.warning("Tela runtime check stopped reporting progress")
-                event = {"event": "error", "status": "Runtime check reported no progress for 30 seconds."}
+                logger.warning("Tela runtime %s stopped reporting progress", label)
+                event = {"event": "error", "status": f"Runtime {label} reported no progress for {timeout} seconds."}
             await response.write((json.dumps(event) + "\n").encode("utf-8"))
             if event["event"] != "progress":
                 break
     except ConnectionResetError:
-        logger.info("Tela runtime check client disconnected")
+        logger.info("Tela runtime %s client disconnected", label)
     finally:
         stopped.set()
         worker.cancel()

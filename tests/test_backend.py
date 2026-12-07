@@ -27,13 +27,56 @@ class ReferenceFrameRateTest(unittest.TestCase):
 
 
 class TempDirectoryTest(unittest.TestCase):
+    def test_temporary_inputs_retries_windows_sharing_violation_after_cancel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            task = pathlib.Path(directory) / "inputs"
+            task.mkdir()
+            locked = PermissionError("child still releasing its working directory")
+            locked.winerror = 32
+            rmtree = backend.shutil.rmtree
+            with (patch.object(backend, "allocate_comfy_task_directory", return_value=task),
+                  patch.object(backend.shutil, "rmtree", side_effect=[locked, None]) as cleanup):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    with backend.temporary_inputs("mie-tela-input-"):
+                        raise RuntimeError("interrupted")
+                self.assertEqual(cleanup.call_count, 2)
+            rmtree(task)
+
     def test_missing_comfy_temp_directory_is_created(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory) / "ComfyUI" / "temp"
-            self.assertEqual(backend.ensure_temp_root(root), root)
-            with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=root) as work:
-                self.assertEqual(pathlib.Path(work).parent, root)
-            self.assertEqual(backend.ensure_temp_root(root), root)
+            work = backend.allocate_task_directory("mie-tela-input-", root, pathlib.Path(directory) / "output")
+            self.assertEqual(work.parent, root)
+
+    def test_existing_unwritable_temp_falls_back_to_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            temp, output = root / "temp", root / "output"
+            temp.mkdir()
+            mkdir = pathlib.Path.mkdir
+
+            def allocate(path, *args, **kwargs):
+                if path.parent == temp:
+                    raise PermissionError("read only")
+                return mkdir(path, *args, **kwargs)
+
+            with patch.object(pathlib.Path, "mkdir", allocate):
+                work = backend.allocate_task_directory("mie-tela-input-", temp, output)
+            self.assertEqual(work.parent, output / "_mie_tela_temp")
+
+    def test_both_unwritable_roots_are_in_the_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            mkdir = pathlib.Path.mkdir
+
+            def allocate(path, *args, **kwargs):
+                if path.parent.name in ("temp", "_mie_tela_temp"):
+                    raise PermissionError("temp denied" if path.parent.name == "temp" else "output denied")
+                return mkdir(path, *args, **kwargs)
+
+            with patch.object(pathlib.Path, "mkdir", allocate):
+                with self.assertRaisesRegex(OSError, r"temp: temp denied.*_mie_tela_temp: output denied"):
+                    backend.allocate_task_directory("mie-tela-input-", root / "temp", root / "output")
 
 
 class TelaSummaryTest(unittest.TestCase):
@@ -59,6 +102,57 @@ class TelaSummaryTest(unittest.TestCase):
 
 
 class RuntimeProbeTest(unittest.TestCase):
+    def test_manual_runtime_rejects_an_unapproved_version_with_the_same_abi(self):
+        bundled = {"version": "v0.5.1", "abi": 4}
+        with tempfile.TemporaryDirectory() as folder:
+            executable = pathlib.Path(folder) / "tela.exe"
+            executable.touch()
+            with (patch.dict(os.environ, {"TELA_EXECUTABLE": str(executable)}),
+                  patch.object(backend, "load_runtime_release", return_value=bundled),
+                  patch.object(backend.subprocess, "run", return_value=Mock(
+                      returncode=0, stdout="sfumato tela 0.5.99 (abi v4)\n",
+                  ))):
+                with self.assertRaisesRegex(RuntimeError, "0.5.99.*not approved"):
+                    backend.find_executable()
+
+    @unittest.skipUnless(os.name == "nt", "requires the Windows diagnostic fallback")
+    def test_windows_doctor_falls_back_when_json_cannot_encode_paths(self):
+        with (patch.object(backend, "find_h3_library", return_value=pathlib.Path("h3.dll")),
+              patch.object(backend.subprocess, "run", side_effect=[
+                  Mock(returncode=1, stdout="", stderr="tela: invalid UTF-8 byte at index 41"),
+                  Mock(returncode=1, stdout=(
+                      "  .:=#  sfumato - tela doctor  v0.5.1 (abi v4)\n"
+                      "  .:=#  gpu         RTX 5080 (sm_120) | 14.6 GB / 15.9 GB free | supported\n"
+                  )),
+                  Mock(returncode=0, stdout="4"),
+              ]) as calls):
+            result = backend.probe_tela_runtime(pathlib.Path("tela.exe"))
+        self.assertEqual((result["abi_version"], result["version"], result["name"]), (4, "0.5.1", "RTX 5080"))
+        self.assertEqual(calls.call_args_list[1].kwargs["env"]["NO_COLOR"], "1")
+        self.assertEqual(calls.call_count, 3)
+
+    def test_missing_json_version_runs_a_version_command_without_a_second_doctor(self):
+        executable = pathlib.Path("tela.exe")
+        with (patch.object(backend, "find_h3_library", return_value=pathlib.Path("h3.dll")),
+              patch.object(backend.subprocess, "run", side_effect=[
+                  Mock(returncode=0, stdout='{"abi_version":4,"gpu":{"ok":true}}'),
+                  Mock(returncode=0, stdout="4"),
+                  Mock(returncode=0, stdout="sfumato tela 0.5.1 (abi v4)\n"),
+              ]) as calls):
+            result = backend.probe_tela_runtime(executable)
+        self.assertEqual(result["version"], "0.5.1")
+        self.assertEqual(calls.call_args_list[0].args[0], [str(executable), "doctor", "--json"])
+        self.assertEqual(calls.call_args_list[2].args[0], [str(executable), "--version"])
+
+    def test_reports_cli_library_abi_mismatch(self):
+        with (patch.object(backend, "find_h3_library", return_value=pathlib.Path("h3.dll")),
+              patch.object(backend.subprocess, "run", side_effect=[
+                  Mock(returncode=0, stdout='{"abi_version":4,"gpu":{"ok":true}}'),
+                  Mock(returncode=0, stdout="2"),
+              ])):
+            with self.assertRaisesRegex(RuntimeError, "CLI.*4.*library.*2"):
+                backend.probe_tela_runtime(pathlib.Path("tela.exe"))
+
     def test_linux_probe_prioritizes_tela_libraries_for_child_only(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
@@ -70,9 +164,10 @@ class RuntimeProbeTest(unittest.TestCase):
             with (
                 patch.object(sys, "platform", "linux"),
                 patch.dict(os.environ, {"LD_LIBRARY_PATH": inherited}),
-                patch.object(backend.subprocess, "run", return_value=Mock(
-                    stdout='{"abi_version":2,"gpu":{"ok":true}}'
-                )) as run,
+                patch.object(backend.subprocess, "run", side_effect=[
+                    Mock(stdout='{"version":"0.4.8","abi_version":2,"gpu":{"ok":true}}'),
+                    Mock(returncode=0, stdout="2"),
+                ]) as run,
             ):
                 backend.probe_tela_runtime(executable)
                 loader_path = run.call_args.kwargs["env"]["LD_LIBRARY_PATH"]
@@ -81,8 +176,12 @@ class RuntimeProbeTest(unittest.TestCase):
 
     @patch.object(backend.subprocess, "run")
     def test_accepts_cuda_and_abi_when_cli_model_scan_fails(self, run):
-        run.return_value = Mock(returncode=1, stdout='{"ok":false,"abi_version":2,"gpu":{"ok":true,"name":"Test GPU"}}')
-        self.assertEqual(backend.probe_tela_runtime(pathlib.Path("tela.exe"))["name"], "Test GPU")
+        run.side_effect = [
+            Mock(returncode=1, stdout='{"ok":false,"version":"0.4.8","abi_version":2,"gpu":{"ok":true,"name":"Test GPU"}}'),
+            Mock(returncode=0, stdout="2"),
+        ]
+        with patch.object(backend, "find_h3_library", return_value=pathlib.Path("h3.dll")):
+            self.assertEqual(backend.probe_tela_runtime(pathlib.Path("tela.exe"))["name"], "Test GPU")
 
     @patch.object(backend.subprocess, "run")
     def test_rejects_unavailable_cuda(self, run):

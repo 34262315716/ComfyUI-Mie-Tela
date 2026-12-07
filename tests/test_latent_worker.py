@@ -1,13 +1,80 @@
+import os
 import pathlib
 import sys
 import tempfile
 import unittest
+
+import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import latent_worker
 
 
 class TelaLatentTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "requires the Windows ANSI code page")
+    def test_windows_dll_encodes_paths_in_the_ansi_code_page(self):
+        path = "F:/中文模型/权重.safetensors"
+        try:
+            path.encode("mbcs")
+        except UnicodeEncodeError:
+            self.skipTest("local ANSI code page cannot represent the sample path")
+        for key, value in (
+            ("checkpoint", path), ("text-encoder", path), ("video-vae", path),
+            ("video-vae-decode", path), ("audio-vae", path), ("tokenizer", path),
+            ("first-frame", path), ("last-frame", path), ("lora", f"{path}:0.4:branch"),
+        ):
+            with self.subTest(key=key):
+                option = f"{key}={value}"
+                self.assertEqual(latent_worker.encode_native_option(option), option.encode("mbcs"))
+        self.assertEqual(latent_worker.encode_native_option("prompt=中文"), "prompt=中文".encode("utf-8"))
+
+    @unittest.skipUnless(os.name == "nt", "requires the Windows ANSI code page")
+    def test_windows_dll_rejects_lossy_path_encoding(self):
+        for character in ("🧪", "中文", "العربية"):
+            option = f"checkpoint=F:/{character}/h3.safetensors"
+            try:
+                if option.encode("mbcs").decode("mbcs") == option:
+                    continue
+            except UnicodeError:
+                pass
+            with self.assertRaisesRegex(ValueError, "Windows.*checkpoint"):
+                latent_worker.encode_native_option(option)
+            return
+        self.skipTest("local ANSI code page can round-trip all sample paths")
+
+    @unittest.skipIf(os.name == "nt", "requires a non-Windows host")
+    def test_native_model_paths_remain_utf8_on_other_platforms(self):
+        option = "checkpoint=/models/中文模型/权重.safetensors"
+        self.assertEqual(latent_worker.encode_native_option(option), option.encode("utf-8"))
+
+    def test_abi4_input_layout_preserves_the_abi2_prefix(self):
+        self.assertEqual(latent_worker.c.sizeof(latent_worker.Inputs), 128)
+        self.assertEqual(latent_worker.c.sizeof(latent_worker.InputsV4), 144)
+        self.assertEqual(latent_worker.InputsV4.guides.offset, 128)
+        self.assertEqual(latent_worker.InputsV4.guide_count.offset, 136)
+
+    def test_abi4_keeps_video_sound_and_standalone_audio_separate(self):
+        video = np.zeros((5, 32, 64, 3), dtype=np.uint8)
+        video_audio = np.ones((200, 2), dtype=np.float32)
+        separate_audio = np.full((120, 1), 0.5, dtype=np.float32)
+        inputs = latent_worker.InputsV4()
+        latent_worker.populate_media(inputs, 4, video, 24, video_audio, 44100, separate_audio, 32000)
+        self.assertEqual(inputs.guide_count, 1)
+        self.assertFalse(inputs.guide)
+        guide = inputs.guides[0]
+        self.assertEqual((guide.frames, guide.width, guide.height, guide.fps), (5, 64, 32, 24))
+        self.assertEqual((guide.audio_samples, guide.audio_channels, guide.audio_rate), (200, 2, 44100))
+        self.assertEqual((inputs.audio_samples, inputs.audio_channels, inputs.audio_rate), (120, 1, 32000))
+        self.assertEqual((guide.audio[0], inputs.audio[0]), (1, 0.5))
+
+    def test_abi2_retains_guide_audio_as_fallback(self):
+        video = np.zeros((5, 32, 64, 3), dtype=np.uint8)
+        video_audio = np.ones((200, 2), dtype=np.float32)
+        inputs = latent_worker.Inputs()
+        latent_worker.populate_media(inputs, 2, video, 24, video_audio, 44100, None, 0)
+        self.assertTrue(inputs.guide)
+        self.assertEqual((inputs.audio_samples, inputs.audio_channels, inputs.audio_rate), (200, 2, 44100))
+
     def test_73_frames_match_comfy_h3_video_latent(self):
         self.assertEqual(latent_worker.video_shape(480, 864, 73, 24 * 22 * 54 * 30), (24, 22, 54, 30))
 
@@ -66,7 +133,10 @@ class TelaLatentTest(unittest.TestCase):
         enabled = latent_worker.generation_options(dict(job, vae_tileshare=True))
         self.assertEqual(enabled.count(option), 1)
         self.assertEqual([argument for argument in enabled if argument != option], default)
-
+        abi4 = latent_worker.generation_options(dict(job, vae_tileshare=True), abi=4)
+        int8 = "quant=vae-video-dec=int8"
+        self.assertLess(abi4.index(int8), abi4.index("video-vae-decode=F:/video.safetensors"))
+        self.assertNotIn(option, abi4)
 
     def test_force_single_pass_covers_the_entire_clip_at_the_same_budget(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
@@ -102,6 +172,17 @@ class TelaLatentTest(unittest.TestCase):
             self.assertEqual(average.update(2, 0, 6, 0, 50), (1, 62))
             self.assertIsNone(average.update(3, 0, 6, 25, 50))
             self.assertEqual(average.update(4, 0, 6, 0, 50), (11, 62))
+
+
+    def test_abi4_uses_the_global_total_from_sample_start_without_multiplying_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "tela.log"
+            log.write_text("context_window mode=auto windows=6 rope=local blend=pin\n", encoding="utf-8")
+            progress = latent_worker.RenderProgress(6, log, abi=4)
+            self.assertEqual(progress.update(2, 0, 36, 0, 50), (1, 362))
+            self.assertIsNone(progress.update(3, 0, 6, 25, 50))
+            self.assertEqual(progress.update(4, 23, 36, 0, 50), (241, 362))
+            self.assertEqual(progress.update(7, 0, 36, 0, 50), (362, 362))
 
 
 if __name__ == "__main__":

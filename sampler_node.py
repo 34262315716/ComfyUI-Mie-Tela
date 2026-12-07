@@ -11,7 +11,7 @@ from comfy_api.latest import InputImpl, Types, io
 from .backend import H3_FPS, sampler_generation_audio, validate_reference_inputs
 from .latent_node import generate_latent, video_at_h3_fps
 from .nodes import (
-    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, checkpoint_names,
+    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
 from .refine_node import refine_latent
@@ -161,7 +161,7 @@ def sampler_schema(node_id, display_name, model_type=None):
     )
 
 
-class TelaFL2VASampler(io.ComfyNode):
+class TelaFL2VASampler(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         return sampler_schema("MieTelaFL2VASampler", "Tela FL2VA Sampler 🐑", "FL2VA")
@@ -171,7 +171,7 @@ class TelaFL2VASampler(io.ComfyNode):
         return sample_h3(model_type="FL2VA", reference_image=first_frame, **inputs)
 
 
-class TelaRef2VASampler(io.ComfyNode):
+class TelaRef2VASampler(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         return sampler_schema("MieTelaRef2VASampler", "Tela Ref2VA Sampler 🐑", "Ref2VA")
@@ -182,7 +182,7 @@ class TelaRef2VASampler(io.ComfyNode):
         return sample_h3(model_type="Ref2VA", **inputs)
 
 
-class TelaH3Sampler(io.ComfyNode):
+class TelaH3Sampler(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         return sampler_schema("MieTelaH3Sampler", "Tela H3 Sampler 🐑")

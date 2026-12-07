@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import sys
-import tempfile
 
 import folder_paths
 import numpy as np
@@ -12,13 +11,13 @@ from comfy import model_management
 from comfy_api.latest import io
 
 from .backend import (
-    H3_FPS, LoRA, ensure_temp_root, find_executable, find_h3_library, make_comfy_progress_callback,
+    H3_FPS, LoRA, allocate_comfy_task_directory, find_executable, find_h3_library, make_comfy_progress_callback,
     prepare_vram_for_subprocess, reference_frame_indices, run_output_process, runtime_root, tela_subprocess_env,
-    validate_guide_frames, validate_reference_inputs,
+    temporary_inputs, validate_guide_frames, validate_reference_inputs,
 )
 from .latent_worker import PIKA_KNOTS
 from .nodes import (
-    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, checkpoint_names,
+    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_weight, save_reference,
 )
 
@@ -26,7 +25,7 @@ from .nodes import (
 PIKA_REF2VA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 
 
-class TelaPikaLatent(io.ComfyNode):
+class TelaPikaLatent(TelaRuntimeNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
@@ -93,33 +92,35 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         raise FileNotFoundError("Tela latent generation requires the bundled tokenizer.")
 
     width, height, frames = geometry
-    temp_root = ensure_temp_root(folder_paths.get_temp_directory())
-    with tempfile.TemporaryDirectory(prefix="mie-tela-input-", dir=temp_root) as directory:
-        work = Path(directory)
+    with temporary_inputs("mie-tela-input-") as work:
         references = [
             save_reference(image, work / f"reference-{index}.png")
             for index, image in enumerate(images, start=1)
         ]
         media = {}
+        guide_audio = None
         if reference_video is not None:
             components = reference_video.get_components()
             guide = work / "guide.npy"
             rgb = (video_at_h3_fps(components)[..., :3].detach().cpu().clamp(0, 1) * 255).byte()
             np.save(guide, rgb.numpy(), allow_pickle=False)
             media.update(guide=str(guide), guide_fps=H3_FPS)
-            if reference_audio is None:
-                reference_audio = components.audio
-        if reference_audio is not None:
-            sound = work / "audio.npy"
-            np.save(sound, reference_audio_samples(reference_audio).numpy(), allow_pickle=False)
-            media.update(sound=str(sound), sound_rate=reference_audio["sample_rate"])
-        if audio_mode == "forced" and reference_audio is None:
+            guide_audio = components.audio
+        for key, audio in (("guide_sound", guide_audio), ("sound", reference_audio)):
+            if audio is not None:
+                sound = work / f"{key}.npy"
+                np.save(sound, reference_audio_samples(audio).numpy(), allow_pickle=False)
+                media.update({key: str(sound), f"{key}_rate": audio["sample_rate"]})
+        if audio_mode == "forced" and reference_audio is None and guide_audio is None:
             raise ValueError("Forced audio needs a reference audio clip or a guide video with an audio track.")
         # Keep tela.log in ComfyUI's temp folder for post-run inspection and failed renders.
-        output_dir = Path(tempfile.mkdtemp(prefix="mie-tela-latent-", dir=temp_root))
+        output_dir = allocate_comfy_task_directory("mie-tela-latent-")
         output = output_dir / "tela.npz"
         progress_file = output_dir / "progress.json"
         config = work / "render.json"
+        # Tela uses these paths both in its filesystem API and as FFmpeg arguments.
+        first_frame = save_reference(first, work / "first.png")
+        last_frame = save_reference(last, work / "last.png")
         config.write_text(json.dumps({
             "library": str(library),
             "tokenizer": str(tokenizer),
@@ -129,8 +130,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "audio_vae": str(resolve_weight("vae", audio_vae, AUDIO_VAE)),
             "sampler": sampler, "knots": knots, "loras": [lora.argument() for lora in loras],
             "shift": f"{video_shift:g}/3", "audio_mode": audio_mode,
-            "first_frame": str(save_reference(first, work / "first.png")) if first is not None else None,
-            "last_frame": str(save_reference(last, work / "last.png")) if last is not None else None,
+            "first_frame": first_frame.name if first_frame else None,
+            "last_frame": last_frame.name if last_frame else None,
             "references": [str(path) for path in references],
             "prompt": prompt, "width": width, "height": height, "frames": frames,
             "seed": seed, "vram_budget": vram_budget, "preview": preview,
@@ -147,7 +148,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                 [sys.executable, str(worker), str(config), str(output)],
                 output, model_management.throw_exception_if_processing_interrupted, description,
                 progress_file=progress_file, on_progress=make_comfy_progress_callback(),
-                env=tela_subprocess_env(executable, library=library),
+                env=tela_subprocess_env(executable, library=library), cwd=work,
             )
             with np.load(output, allow_pickle=False) as data:
                 latent = {"samples": torch.from_numpy(data["latent"]).unsqueeze(0)}

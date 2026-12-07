@@ -36,6 +36,7 @@ def install_comfy_stubs():
     folder_paths.get_filename_list = lambda category: []
     folder_paths.get_full_path_or_raise = lambda category, name: name
     folder_paths.get_temp_directory = lambda: ""
+    folder_paths.get_output_directory = lambda: ""
     folder_paths.get_folder_paths = lambda category: []
     sys.modules.setdefault("folder_paths", folder_paths)
 

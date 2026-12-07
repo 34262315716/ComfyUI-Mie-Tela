@@ -17,7 +17,7 @@ ComfyUI-Mie-Tela brings the [Sfumato Tela](https://github.com/sfumato-ai/tela) s
 ## Install on Windows
 
 1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
-2. Let the installer download and verify the Windows x64 Tela **v0.4.8** package (about **618 MB**). It extracts the runtime to the plugin’s `.runtime/tela-v0.4.8` folder and reuses it on subsequent installs.
+2. The installer downloads and verifies the newest official Windows x64 package approved by the plugin, currently **v0.5.1**. Installed runtimes are stored by version under `.runtime/`.
 3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the installed files and launches Tela to verify CUDA on the current ComfyUI server. If the runtime is missing, follow the download and setup instructions. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
 For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
@@ -28,17 +28,31 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 ### If the automatic download is slow or fails
 
-1. End the current installation attempt. Get `tela-windows-x86_64.zip` for **v0.4.8** from [GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) or the [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2).
+1. End the current installation attempt and download `tela-windows-x86_64.zip` from the [Tela v0.5.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.1). The [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2) provides the older v0.4.8 package for offline recovery.
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
 ## Install on Linux
 
 1. Install the plugin with **ComfyUI Manager** or clone it into `ComfyUI/custom_nodes`. For a manual installation, activate ComfyUI’s Python environment and run `python install.py` from the plugin directory.
-2. The installer downloads and verifies the official **Tela v0.4.8 Linux x86_64** archive (about **601 MB**) and installs it under `.runtime/tela-v0.4.8-linux-x86_64`. If the download is slow or fails, get `tela-linux-x86_64.tar.gz` from [Tela’s v0.4.8 release](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8), place the intact archive next to `install.py`, and restart ComfyUI.
+2. The installer downloads and verifies the newest official Linux x86_64 package approved by the plugin, currently **v0.5.1**. For offline installation, download `tela-linux-x86_64.tar.gz` from the [Tela v0.5.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.1), place the intact archive next to `install.py`, and restart ComfyUI. Use the same offline steps if your Python environment reports a TLS certificate error.
 3. Add **Tela Check Runtime 🐑** and click **Check Runtime** to verify CUDA before running a workflow.
 
-On either platform, you can set `TELA_EXECUTABLE` to the executable inside an existing Tela distribution and run **Tela Check Runtime 🐑**. The legacy **Tela Render 🐑** node needs `ffmpeg` and `ffprobe` on ComfyUI’s PATH.
+The installer deletes the archive it used after successful extraction and verification. If archive cleanup fails, the installer logs its path and the installed runtime remains usable.
+
+## Update Tela
+
+Click **Update Tela** in **Tela Check Runtime 🐑**, or run `python install.py --update` from the plugin directory, to install the newest release approved for your platform in the plugin manifest. New Tela versions become available once the plugin's manifest includes them. Routine ComfyUI Manager updates keep the selected runtime while it remains approved. Switching runtime versions causes workflows to rerun and can change the result for a fixed seed.
+
+Click **Restore Previous Version** if a workflow stops working after an update. The selection persists after restart, and **Update Tela** can activate the newest compatible version again. ComfyUI continues an update if you close the browser. Reopen the page and click **Check Runtime** to see the progress or active version.
+
+If you already have the newest approved archive, place it next to `install.py` and click **Update Tela**. The installer reuses the file when its SHA-256 matches the manifest. Archives outside the manifest stay in place. To manage Tela manually, extract an approved official package and set `TELA_EXECUTABLE` to its executable before starting ComfyUI.
+
+Tela v0.5.1 has passed GPU tests for FL2VA and two-stage Ref2VA on Windows V9 and Linux x86_64. Rollback and reactivation of the installed versions have been tested on both platforms.
+
+**Check Runtime** reports the active executable, library, ABI, and CUDA status. Saved workflows keep their connections and values. On ABI 4, workflows with `vae_tileshare` enabled use standard INT8 decode.
+
+The legacy **Tela Render 🐑** node needs `ffmpeg` and `ffprobe` on ComfyUI’s PATH.
 
 ## Nodes
 
@@ -64,7 +78,7 @@ Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `
 - **Video and audio**. **Reference Video (Ref2VA)** takes one guide, referenced as `<Video 1>`. The sampler reads the frame rate from a `VIDEO` input and converts the guide to 24 fps. For VideoHelperSuite `IMAGE` batches, set **force_rate** to 24 when loading footage at another frame rate. **Reference Audio (Ref2VA)** takes one audio clip, referenced as `<Audio 1>`, and requires a picture or guide video.
 - **Keep Audio**. In `empty latent` mode, both FL2VA and Ref2VA use this socket for a fixed soundtrack. Leave it unconnected for automatic audio handling. In `input latent` mode, both samplers ignore this socket.
 
-The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The bundled Tela v0.4.8 accepts one guide video and one independent audio clip per render.
+The [MiniMax H3 model card](https://huggingface.co/MiniMaxAI/MiniMax-H3) lists up to three reference videos, three independent audio clips and twelve files in total. The plugin’s current Ref2VA node accepts one guide video and one independent audio clip per render.
 
 ## Model files
 

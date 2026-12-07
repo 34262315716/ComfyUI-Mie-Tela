@@ -76,14 +76,36 @@ function showResult(node, result) {
             + " in this folder on the ComfyUI server, then restart ComfyUI.";
         panel.folder.textContent = directory;
     }
+    if (node.telaRollbackButton) {
+        node.telaRollbackButton.name = result.previous_version
+            ? `Restore Tela ${result.previous_version}`
+            : "Restore Previous Version";
+    }
     node.setSize([node.size[0], node.computeSize()[1]]);
     node.setDirtyCanvas(true, true);
 }
 
 function showProgress(panel, event) {
-    panel.phase.textContent = event.phase === "cuda"
-        ? "Starting Tela and checking CUDA…"
-        : "Checking runtime files on this ComfyUI server…";
+    const messages = {
+        cuda: "Starting Tela and checking CUDA…",
+        release: "Checking approved Tela versions…",
+        extract: "Extracting the verified runtime…",
+        verify: "Checking the executable and H3 library…",
+        rollback: "Restoring the previous Tela version…",
+    };
+    panel.progress.removeAttribute("value");
+    if (event.phase === "download" || (event.phase === "extract" && event.received != null)) {
+        const mib = bytes => (bytes / (1024 * 1024)).toFixed(1);
+        const activity = event.phase === "download" ? "Downloading Tela… " : "Extracting Tela… ";
+        panel.phase.textContent = activity + mib(event.received) + " MiB"
+            + (event.total ? " / " + mib(event.total) + " MiB" : "");
+        if (event.total) {
+            panel.progress.max = event.total;
+            panel.progress.value = event.received;
+        }
+    } else {
+        panel.phase.textContent = messages[event.phase] ?? "Checking runtime files on this ComfyUI server…";
+    }
 }
 
 async function readEvents(response, onProgress, onActivity) {
@@ -112,20 +134,24 @@ async function readEvents(response, onProgress, onActivity) {
     }
 }
 
-async function checkRuntime(node) {
+async function checkRuntime(node, action = "check") {
     if (node.telaRuntimeChecking) return;
     node.telaRuntimeChecking = true;
     const controller = new AbortController();
     let timeout;
+    const limit = 95;
+    const titles = {check: "Checking runtime", update: "Updating Tela", rollback: "Restoring Tela"};
+    const phases = {check: "runtime", update: "release", rollback: "rollback"};
     const watch = () => {
         clearTimeout(timeout);
-        timeout = setTimeout(() => controller.abort(), 35000);
+        timeout = setTimeout(() => controller.abort(), limit * 1000);
     };
     try {
-        const panel = setState(node, "checking", "Checking runtime");
-        showProgress(panel, {phase: "runtime"});
+        const panel = setState(node, "checking", titles[action]);
+        showProgress(panel, {phase: phases[action]});
         watch();
-        const response = await api.fetchApi("/mie/tela/check-runtime", {method: "POST", signal: controller.signal});
+        const url = `/mie/tela/check-runtime?action=${action}`;
+        const response = await api.fetchApi(url, {method: "POST", signal: controller.signal});
         if (response.status === 404) {
             throw new Error("The check endpoint is unavailable. Restart ComfyUI after updating the plugin.");
         }
@@ -136,8 +162,8 @@ async function checkRuntime(node) {
         const result = await readEvents(response, event => showProgress(panel, event), watch);
         showResult(node, result);
     } catch (error) {
-        const reason = controller.signal.aborted ? "No response from ComfyUI within 35 seconds." : error.message ?? error;
-        setState(node, "error", "Runtime check failed", String(reason));
+        const reason = controller.signal.aborted ? `No response from ComfyUI within ${limit} seconds.` : error.message ?? error;
+        setState(node, "error", `Runtime ${action} failed`, String(reason));
     } finally {
         clearTimeout(timeout);
         node.telaRuntimeChecking = false;
@@ -155,6 +181,11 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, arguments);
             const button = this.addWidget("button", "Check Runtime", null, () => checkRuntime(this), {serialize: false});
             button.serialize = false;
+            const update = this.addWidget("button", "Update Tela", null, () => checkRuntime(this, "update"), {serialize: false});
+            update.serialize = false;
+            this.telaRollbackButton = this.addWidget("button", "Restore Previous Version", null,
+                () => checkRuntime(this, "rollback"), {serialize: false});
+            this.telaRollbackButton.serialize = false;
             mountStatus(this);
             return result;
         };

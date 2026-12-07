@@ -17,7 +17,7 @@ ComfyUI-Mie-Tela 把 [Sfumato Tela](https://github.com/sfumato-ai/tela) 的 Mini
 ## Windows 安装
 
 1. 在 **Mie V9 启动器**或 **ComfyUI Manager** 里通过 Git URL 安装 [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git)。管理器会执行插件的安装脚本。部分 Manager 设置会等到下次启动 ComfyUI 时执行。
-2. 等待安装器下载并校验 **Tela v0.4.8 Windows x64** 运行时，约 **618 MB**。运行时解压到插件内的 `.runtime/tela-v0.4.8`，重复安装时可直接复用。
+2. 安装器会下载并校验插件已验收的最新 Windows x64 官方包，目前为 **v0.5.1**。运行时按版本保存在插件内的 `.runtime/`。
 3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。节点在当前 ComfyUI 服务器上检查运行时文件，并试启动 Tela 验证 CUDA。缺少运行时时，节点会提供官方下载和安装指引。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
 
 手工安装时，把仓库克隆到 `ComfyUI/custom_nodes`，再用 ComfyUI 自带的 Python 在插件目录执行 `python install.py`。以下命令适用于标准 Windows 便携版，请在插件目录执行。
@@ -28,17 +28,31 @@ ComfyUI-Mie-Tela 把 [Sfumato Tela](https://github.com/sfumato-ai/tela) 的 Mini
 
 ### 自动下载太慢或失败
 
-1. 结束当前安装任务。从 [Tela 官方 GitHub Releases](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 或 [夸克网盘备用下载](https://pan.quark.cn/s/bdd6b7526ce2) 获取 **v0.4.8** 的 `tela-windows-x86_64.zip`。
+1. 结束当前安装任务，从 [Tela v0.5.1 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.1) 获取 `tela-windows-x86_64.zip`。此前的 [夸克网盘备用包](https://pan.quark.cn/s/bdd6b7526ce2) 对应 v0.4.8，可用于离线恢复旧运行时。
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
 ## Linux 安装
 
 1. 通过 **ComfyUI Manager** 安装插件，或将仓库克隆到 `ComfyUI/custom_nodes`。手动安装时，激活 ComfyUI 使用的 Python 环境，再在插件目录执行 `python install.py`。
-2. 安装器会下载并校验官方 **Tela v0.4.8 Linux x86_64** 运行时，约 **601 MB**，解压到 `.runtime/tela-v0.4.8-linux-x86_64`。下载缓慢或失败时，从 [Tela v0.4.8 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.4.8) 下载 `tela-linux-x86_64.tar.gz`，将原始压缩包放到 `install.py` 同级目录，然后重启 ComfyUI。
+2. 安装器会下载并校验插件已验收的最新 Linux x86_64 官方包，目前为 **v0.5.1**。离线安装时，从 [Tela v0.5.1 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.1) 获取 `tela-linux-x86_64.tar.gz`，将原始压缩包放到 `install.py` 同级目录，然后重启 ComfyUI。若 Python 环境下载时报 TLS 证书错误，也可按这个步骤离线安装。
 3. 添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。确认 CUDA 初始化成功后，再运行工作流。
 
-Windows 和 Linux 都可以通过 `TELA_EXECUTABLE` 指向现有 Tela 发行目录中的可执行文件，再运行 **Tela Check Runtime 🐑**。旧版 **Tela Render 🐑** 节点需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。
+校验和解压成功后，安装器会删除本次使用的归档。清理失败时会在日志中提示归档路径，已安装的运行时仍可使用。
+
+## 更新 Tela
+
+在 **Tela Check Runtime 🐑** 节点点 **Update Tela**，或在插件目录运行 `python install.py --update`，即可安装当前插件清单里、本平台已验收的最新版本。新版本通过验收并随插件清单更新后，用户才能从这个入口升级。ComfyUI Manager 日常更新插件时沿用当前仍在清单里的 Tela。切换运行时后，同一工作流会重新采样，固定种子的生成结果也可能变化。
+
+如果新版跑某个工作流有问题，点 **Restore Previous Version** 恢复已安装的上一版本。这个选择会在重启后保留，下一次点 **Update Tela** 可以重新启用最新版。更新过程中即使关掉浏览器，ComfyUI 服务器仍会继续处理。重新打开页面后点 **Check Runtime** 可查看进度或当前启用的版本。
+
+如果已经下载了清单内的最新归档，可以放到插件根目录并点 **Update Tela**。文件的 SHA-256 和清单匹配后即可安装。清单外的归档原样保留。手动管理也可以解压清单内的官方包，并在启动 ComfyUI 前把 `TELA_EXECUTABLE` 指向其中的可执行文件。
+
+Tela v0.5.1 已在 Windows V9 和 Linux x86_64 上通过 FL2VA 和 Ref2VA 二采的 GPU 实测。两边也都实测了已安装版本的回退和重新启用。
+
+**Check Runtime** 会显示实际使用的可执行文件、共享库、ABI 和 CUDA 状态。旧工作流可以继续使用原来的接线和保存值。在 ABI 4 下，原先开启 `vae_tileshare` 的工作流使用标准 INT8 解码。
+
+旧版 **Tela Render 🐑** 节点需要 ComfyUI 进程的 PATH 能找到 `ffmpeg` 和 `ffprobe`。
 
 ## 节点
 
@@ -64,7 +78,7 @@ Windows 和 Linux 都可以通过 `TELA_EXECUTABLE` 指向现有 Tela 发行目�
 - **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词里用 `<Video 1>` 指代。接 `VIDEO` 时会读取帧率并转为 24 fps。用 VideoHelperSuite 载入其他帧率的素材输出 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 接收一段参考音频，提示词里用 `<Audio 1>` 指代，需搭配参考图或引导视频。
 - **Keep Audio**。FL2VA 和 Ref2VA 在 `empty latent` 模式下会使用这条音轨，插口留空时自动处理音频。选用 `input latent` 时，两个采样节点都会忽略此插口。
 
-[MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。插件使用的 Tela v0.4.8 每次渲染接收 1 段引导视频和 1 段独立音频。
+[MiniMax H3 模型说明](https://huggingface.co/MiniMaxAI/MiniMax-H3)列出的 Ref2VA 上限是 3 段视频、3 段独立音频、总计 12 个文件。当前插件的 Ref2VA 节点接收 1 段引导视频和 1 段独立音频。
 
 ## 模型文件
 

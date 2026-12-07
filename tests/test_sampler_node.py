@@ -15,12 +15,55 @@ if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 from _comfy_stubs import load_plugin_module
 
+backend = load_plugin_module("backend")
+nodes = load_plugin_module("nodes")
 sampler_node = load_plugin_module("sampler_node")
 latent_node = load_plugin_module("latent_node")
 refine_node = load_plugin_module("refine_node")
 
 
 class SamplerNodeTest(unittest.TestCase):
+    def test_runtime_update_changes_cache_keys_without_changing_workflow_inputs(self):
+        classes = (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler, sampler_node.TelaH3Sampler,
+                   nodes.TelaRender, latent_node.TelaPikaLatent, refine_node.TelaRefineLatent)
+        with tempfile.TemporaryDirectory() as directory:
+            old = pathlib.Path(directory) / "tela-v0.4.8" / "tela.exe"
+            new = pathlib.Path(directory) / "tela-v0.5.1" / "tela.exe"
+            for executable in (old, new):
+                executable.parent.mkdir()
+                executable.write_bytes(b"tela")
+            with (patch.object(backend, "find_executable", return_value=old) as executable,
+                  patch.object(backend, "find_h3_library", side_effect=FileNotFoundError)):
+                previous = [node.fingerprint_inputs() for node in classes]
+                executable.return_value = new
+                current = [node.fingerprint_inputs() for node in classes]
+                self.assertEqual(current, [node.fingerprint_inputs() for node in classes])
+            for key, updated in zip(previous, current):
+                self.assertNotEqual(key, updated)
+
+    def test_legacy_refine_passes_absolute_weights_with_lora_from_task_directory(self):
+        video = torch.zeros((1, 24, 7, 12, 20))
+        checkpoint = pathlib.Path("models/diffusion_models/h3.safetensors")
+        lora = pathlib.Path("models/loras/taomate.safetensors")
+        with tempfile.TemporaryDirectory() as directory:
+            task = pathlib.Path(directory)
+            with (
+                patch.object(refine_node, "find_executable", return_value=task / "tela.exe"),
+                patch.object(refine_node, "allocate_comfy_task_directory", return_value=task),
+                patch.object(refine_node.folder_paths, "get_full_path_or_raise", side_effect=[str(lora), str(checkpoint)]),
+                patch.object(refine_node, "build_request", return_value={}),
+                patch.object(refine_node, "save_file"),
+                patch.object(refine_node, "run_output_process") as render,
+                patch.object(refine_node, "load_file", return_value={"video": video.squeeze(0)}),
+            ):
+                refine_node.TelaRefineLatent.execute(
+                    {"samples": video}, [], checkpoint.name, lora.name, .75, 3, .2, 1, "auto",
+                )
+            command = render.call_args.args[0]
+            self.assertEqual(render.call_args.kwargs["cwd"], task)
+            self.assertEqual(command[command.index("--checkpoint") + 1], str(checkpoint.resolve()))
+            self.assertEqual(command[-2:], ["--lora", f"{lora.resolve()}:0.75:branch"])
+
     def test_advanced_widgets_are_optional_and_keep_their_order(self):
         for node in (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler):
             with self.subTest(node=node.__name__):
@@ -197,6 +240,8 @@ class SamplerNodeTest(unittest.TestCase):
             self.assertEqual(npz_files, [])
 
             def fake_refine_process(_cmd, output, *_args, **_kwargs):
+                self.assertEqual(_cmd[_cmd.index("--request") + 1], "request.safetensors")
+                self.assertEqual(_kwargs["cwd"], output.parent)
                 output.with_suffix(".log").write_text("stages sample_ms=5.0\n", encoding="utf-8")
                 output.write_bytes(b"safetensors")
 

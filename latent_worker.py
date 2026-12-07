@@ -12,6 +12,7 @@ import sys
 RGB = c.POINTER(c.c_uint8)
 PCM = c.POINTER(c.c_float)
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
+SUPPORTED_H3_ABIS = (2, 4)
 
 
 class Picture(c.Structure):
@@ -32,6 +33,25 @@ class Inputs(c.Structure):
         ("seed", c.c_uint64), ("request", c.c_char_p),
         ("sheets", c.POINTER(Picture)), ("sheet_count", c.c_int),
         ("prompt_neg", c.c_char_p), ("cfg_scale", c.c_float),
+    ]
+
+
+class GuideVideo(c.Structure):
+    _fields_ = [
+        ("rgb", RGB), ("frames", c.c_int), ("width", c.c_int), ("height", c.c_int),
+        ("fps", c.c_float), ("megapixels", c.c_double), ("audio", PCM),
+        ("audio_samples", c.c_int), ("audio_rate", c.c_int), ("audio_channels", c.c_int),
+    ]
+
+
+class InputsV4(Inputs):
+    _fields_ = [("guides", c.POINTER(GuideVideo)), ("guide_count", c.c_int)]
+
+
+class OutputSpec(c.Structure):
+    _fields_ = [
+        ("fps", c.c_float), ("latent_c", c.c_int), ("latent_t", c.c_int),
+        ("latent_h", c.c_int), ("latent_w", c.c_int), ("family", c.c_char_p),
     ]
 
 
@@ -76,13 +96,18 @@ def progress_units(stage: int, step: int, steps: int, block: int, blocks: int, f
 
 
 class RenderProgress:
-    def __init__(self, steps: int, log_path: Path):
+    def __init__(self, steps: int, log_path: Path, abi: int = 2):
         self.steps = steps
         self.log_path = log_path
+        self.abi = abi
         self.windowed = False
 
     def update(self, stage: int, step: int, steps: int, block: int, blocks: int) -> tuple[int, int] | None:
-        if stage == 2:  # Tela logs the plan before emitting SAMPLE_START.
+        if self.abi == 4:
+            if stage == 2:
+                self.windowed = steps > self.steps
+                self.steps = steps or self.steps
+        elif stage == 2:  # ABI 2 logs the plan before emitting SAMPLE_START.
             self.steps = steps or self.steps
             try:
                 with self.log_path.open(encoding="utf-8", errors="replace") as log:
@@ -97,11 +122,12 @@ class RenderProgress:
                         break
             except OSError:
                 pass
-        elif stage == 3 and self.windowed:
-            return None
         elif stage == 4 and steps > self.steps:
             self.windowed = True
             self.steps = steps
+
+        if stage == 3 and self.windowed:
+            return None
 
         # Before SAMPLE_START the total is tentative. Keep its progress at zero.
         return progress_units(stage if stage >= 2 else 0, step, self.steps, block, blocks, self.steps)
@@ -116,13 +142,13 @@ def video_shape(width, height, frames, latent_floats):
     return shape
 
 
-def pika_options(job):
+def pika_options(job, abi=2):
     loras = [f"{job['lora']}:1.0:branch"]
     loras.extend(f"{item['path']}:{item['strength']:g}:{item['mode']}" for item in job.get("extra_loras", ()))
-    return generation_options(dict(job, sampler="lcm", knots=PIKA_KNOTS, loras=loras))
+    return generation_options(dict(job, sampler="lcm", knots=PIKA_KNOTS, loras=loras), abi)
 
 
-def generation_options(job):
+def generation_options(job, abi=2):
     knots = job["knots"]
     options = [
         f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
@@ -133,7 +159,13 @@ def generation_options(job):
         "preview=off", "lora=none",
     ]
     if job.get("vae_tileshare"):
-        options.append("quant=vae-video-dec=int8:tile")
+        if abi == 2:
+            options.append("quant=vae-video-dec=int8:tile")
+        else:
+            # The quant option also assigns a preset filename. The explicit selection must win.
+            options.insert(0, "quant=vae-video-dec=int8")
+            print("[tela:perf:warn] VAE TileShare is unavailable in ABI 4. Using the standard INT8 decoder.",
+                  file=sys.stderr, flush=True)
     if job.get("force_single_pass"):
         options.append(f"window-frames={job['frames']}")
     for key in ("first_frame", "last_frame"):
@@ -143,13 +175,50 @@ def generation_options(job):
     return options
 
 
-def bind(library):
+WINDOWS_PATH_OPTIONS = {
+    "checkpoint", "text-encoder", "video-vae", "video-vae-decode", "audio-vae",
+    "tokenizer", "first-frame", "last-frame", "lora",
+}
+
+
+def encode_native_option(option: str) -> bytes:
+    key, _, value = option.partition("=")
+    if os.name != "nt" or key not in WINDOWS_PATH_OPTIONS:
+        return option.encode("utf-8")
+
+    # Tela constructs Windows filesystem paths from narrow strings.
+    try:
+        encoded = value.encode("mbcs")
+        if encoded.decode("mbcs") == value:
+            return key.encode("ascii") + b"=" + encoded
+    except UnicodeError:
+        pass
+    raise ValueError(f"Tela's Windows DLL cannot represent the {key} path in the current ANSI code page: {value}")
+
+
+def native_error(message: bytes) -> str:
+    try:
+        return message.decode("utf-8")
+    except UnicodeDecodeError:
+        return message.decode("mbcs" if os.name == "nt" else "utf-8", errors="replace")
+
+
+def library_abi(library):
     library.h3_abi_version.restype = c.c_uint32
-    if library.h3_abi_version() != 2:
-        raise RuntimeError("Tela latent rendering requires H3 ABI v2.")
-    for name, structure in (
-        ("h3_picture_bytes", Picture), ("h3_inputs_bytes", Inputs), ("h3_outputs_bytes", Outputs),
-    ):
+    return library.h3_abi_version()
+
+
+def bind(library):
+    abi = library_abi(library)
+    if abi not in SUPPORTED_H3_ABIS:
+        raise RuntimeError(f"Unsupported Tela H3 ABI {abi}. Supported H3 ABIs: 2 and 4.")
+    input_type = InputsV4 if abi == 4 else Inputs
+    structures = [("h3_picture_bytes", Picture), ("h3_inputs_bytes", input_type), ("h3_outputs_bytes", Outputs)]
+    if abi == 4:
+        structures += [("h3_video_bytes", GuideVideo), ("h3_output_spec_bytes", OutputSpec)]
+        library.h3_get_output_spec.argtypes = [c.c_void_p, c.POINTER(OutputSpec)]
+        library.h3_get_output_spec.restype = c.c_int
+    for name, structure in structures:
         measure = getattr(library, name)
         measure.restype = c.c_size_t
         if measure() != c.sizeof(structure):
@@ -158,12 +227,48 @@ def bind(library):
     library.h3_open.restype = c.c_void_p
     library.h3_error.argtypes = [c.c_void_p]
     library.h3_error.restype = c.c_char_p
-    library.h3_render.argtypes = [c.c_void_p, c.POINTER(Inputs), c.POINTER(Outputs)]
+    library.h3_render.argtypes = [c.c_void_p, c.POINTER(input_type), c.POINTER(Outputs)]
     library.h3_render.restype = c.c_int
     library.h3_set_progress.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
     library.h3_set_progress.restype = None
     library.h3_close.argtypes = [c.c_void_p]
     library.h3_close.restype = None
+    return abi, input_type
+
+
+def dll_search_path(path):
+    return os.add_dll_directory(str(path.parent)) if os.name == "nt" else nullcontext()
+
+
+def load_pcm(job, key):
+    if job.get(key):
+        import numpy as np
+
+        return np.load(job[key], mmap_mode="r", allow_pickle=False), job[f"{key}_rate"]
+    return None, 0
+
+
+def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, sound_rate):
+    if guide is not None:
+        frames, height, width = guide.shape[:3]
+        if abi == 4:
+            video = GuideVideo(guide.ctypes.data_as(RGB), frames, width, height, fps)
+            if guide_sound is not None:
+                video.audio = guide_sound.ctypes.data_as(PCM)
+                video.audio_samples, video.audio_channels = guide_sound.shape
+                video.audio_rate = guide_rate
+            inputs.guides = (GuideVideo * 1)(video)
+            inputs.guide_count = 1
+        else:
+            inputs.guide = guide.ctypes.data_as(RGB)
+            inputs.guide_frames, inputs.guide_height, inputs.guide_width = frames, height, width
+            inputs.guide_fps = fps
+            if sound is None:
+                sound, sound_rate = guide_sound, guide_rate
+    if sound is not None:
+        inputs.audio = sound.ctypes.data_as(PCM)
+        inputs.audio_samples, inputs.audio_channels = sound.shape
+        inputs.audio_rate = sound_rate
 
 
 def render(job, output):
@@ -173,13 +278,13 @@ def render(job, output):
     sampling = "single-pass" if job.get("force_single_pass") else "auto"
     print(f"render_settings sampling={sampling} frames={job['frames']} "
           f"size={job['width']}x{job['height']} budget={job['vram_budget']}", file=sys.stderr, flush=True)
-    path = Path(job["library"])
-    dll_search = os.add_dll_directory(str(path.parent)) if os.name == "nt" else nullcontext()
-    with dll_search:
+    path = Path(job["library"]).resolve()
+    with dll_search_path(path):
         library = c.CDLL(str(path))
-        bind(library)
-        options = generation_options(job) if "sampler" in job else pika_options(job)
-        options = [s.encode("utf-8") for s in options]
+        abi, input_type = bind(library)
+        print(f"render_settings H3 ABI {abi} library={path}", file=sys.stderr, flush=True)
+        options = generation_options(job, abi) if "sampler" in job else pika_options(job, abi)
+        options = [encode_native_option(option) for option in options]
         native_options = (c.c_char_p * len(options))(*options)
         references = []
         for image_path in job["references"]:
@@ -189,29 +294,23 @@ def render(job, output):
             Picture(img.ctypes.data_as(RGB), img.shape[1], img.shape[0], 0.0)
             for img in references
         ))
-        inputs = Inputs(
+        inputs = input_type(
             prompt=job["prompt"].encode("utf-8"), width=job["width"], height=job["height"],
             frames=job["frames"], seed=job["seed"], sheets=pictures, sheet_count=len(pictures),
             cfg_scale=1.0,
         )
-        if job.get("guide"):
-            guide = np.load(job["guide"], mmap_mode="r", allow_pickle=False)
-            inputs.guide = guide.ctypes.data_as(RGB)
-            inputs.guide_frames, inputs.guide_height, inputs.guide_width = guide.shape[:3]
-            inputs.guide_fps = job["guide_fps"]
-        if job.get("sound"):
-            sound = np.load(job["sound"], mmap_mode="r", allow_pickle=False)
-            inputs.audio = sound.ctypes.data_as(PCM)
-            inputs.audio_samples, inputs.audio_channels = sound.shape
-            inputs.audio_rate = job["sound_rate"]
+        guide = np.load(job["guide"], mmap_mode="r", allow_pickle=False) if job.get("guide") else None
+        guide_sound, guide_rate = load_pcm(job, "guide_sound")
+        sound, sound_rate = load_pcm(job, "sound")
+        populate_media(inputs, abi, guide, job.get("guide_fps", 24), guide_sound, guide_rate, sound, sound_rate)
         engine = library.h3_open(native_options, len(options))
         if not engine:
-            raise RuntimeError(library.h3_error(None).decode("utf-8", errors="replace"))
+            raise RuntimeError(native_error(library.h3_error(None)))
         callback_ref = None
         progress_path = Path(job["progress_file"]) if job.get("progress_file") else None
         if progress_path is not None:
             fallback_steps = max(1, len(job.get("knots", "1,0").split(",")) - 1)
-            progress = RenderProgress(fallback_steps, Path(output).with_suffix(".log"))
+            progress = RenderProgress(fallback_steps, Path(output).with_suffix(".log"), abi)
             last_pair = None
 
             def _on_progress(_ctx, event_ptr):
@@ -232,9 +331,13 @@ def render(job, output):
             callback_ref = PROGRESS_FN(_on_progress)
             library.h3_set_progress(engine, c.cast(callback_ref, c.c_void_p), None)
         try:
+            if abi == 4:
+                spec = OutputSpec()
+                if library.h3_get_output_spec(engine, c.byref(spec)) or (spec.family, spec.latent_c, spec.fps) != (b"h3", 24, 24):
+                    raise RuntimeError("Tela ABI 4 did not report the expected MiniMax H3 output spec.")
             result = Outputs()
             if library.h3_render(engine, c.byref(inputs), c.byref(result)):
-                raise RuntimeError(library.h3_error(engine).decode("utf-8", errors="replace"))
+                raise RuntimeError(native_error(library.h3_error(engine)))
             shape = video_shape(result.width, result.height, result.frame_count, result.latent_floats)
             silent_mode = job.get("audio_mode") == "none"
             if not result.latent or not result.frames or (not silent_mode and (not result.audio or result.audio_samples < 1)):
@@ -259,5 +362,11 @@ def render(job, output):
 
 
 if __name__ == "__main__":
-    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    render(config, sys.argv[2])
+    if sys.argv[1] in ("--abi", "--verify-abi"):
+        path = Path(sys.argv[2]).resolve()
+        with dll_search_path(path):
+            library = c.CDLL(str(path))
+            print(bind(library)[0] if sys.argv[1] == "--verify-abi" else library_abi(library))
+    else:
+        config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+        render(config, sys.argv[2])
