@@ -53,6 +53,33 @@ class TelaLatentTest(unittest.TestCase):
         self.assertEqual(latent_worker.InputsV4.guides.offset, 128)
         self.assertEqual(latent_worker.InputsV4.guide_count.offset, 136)
 
+    def test_abi5_layout_and_independent_audio_array(self):
+        worker = latent_worker
+        self.assertEqual([worker.c.sizeof(t) for t in
+                          (worker.PictureV5, worker.GuideVideoV5, worker.AudioRef, worker.InputsV5)],
+                         [32, 64, 24, 160])
+        self.assertEqual(worker.PictureV5.window_mask.offset, 24)
+        self.assertEqual(worker.GuideVideoV5.window_mask.offset, 56)
+        self.assertEqual(worker.InputsV5.audio_refs.offset, 144)
+        self.assertEqual(worker.InputsV5.audio_ref_count.offset, 152)
+        guide = np.zeros((5, 32, 64, 3), dtype=np.uint8)
+        sound = np.ones((200, 2), dtype=np.float32)
+        refs = [(np.full((120, 1), value, dtype=np.float32), 32000) for value in (0.25, 0.5, 0.75)]
+        inputs = worker.InputsV5()
+        worker.populate_media(inputs, 5, guide, 24, sound, 44100, None, 0, refs)
+        self.assertEqual(inputs.guides[0].audio_rate, 44100)
+        self.assertEqual(inputs.guides[0].window_mask, 0)
+        self.assertEqual(inputs.audio_ref_count, 3)
+        self.assertEqual([inputs.audio_refs[i].pcm[0] for i in range(3)], [0.25, 0.5, 0.75])
+
+    def test_preview_frame_copies_each_channel_at_the_requested_time(self):
+        planes = np.arange(24 * 3 * 2 * 4, dtype=np.float32).reshape(24, 3, 2, 4)
+        ev = latent_worker.ProgressEvent(video_t=3, video_h=2, video_w=4, denoised=planes.ctypes.data_as(latent_worker.PCM))
+        result = latent_worker.copy_preview_latent(ev)
+        np.testing.assert_array_equal(result, planes[:, 1])
+        planes[:] = -1
+        self.assertGreater(result.min(), -1)
+
     def test_abi4_keeps_video_sound_and_standalone_audio_separate(self):
         video = np.zeros((5, 32, 64, 3), dtype=np.uint8)
         video_audio = np.ones((200, 2), dtype=np.float32)

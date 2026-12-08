@@ -137,7 +137,7 @@ def is_complete(directory, required=REQUIRED_WINDOWS_FILES):
 def required_runtime_files(release):
     linux = release["name"].endswith(".tar.gz")
     files = REQUIRED_LINUX_FILES if linux else REQUIRED_WINDOWS_FILES
-    if release.get("abi") == 4:
+    if release.get("abi", 0) >= 4:
         files += ("assets/qwen3vl-act-scales.safetensors",)
     return files
 

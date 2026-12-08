@@ -148,7 +148,7 @@ def condition_rows(latents, pack, width, strength, seed):
     return torch.cat(rows) if rows else torch.empty((0, width))
 
 
-def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_shift=VIDEO_SHIFT):
+def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_shift=VIDEO_SHIFT, *, audio_shift=AUDIO_SHIFT):
     from comfy.ldm.minimax.model import (
         AUDIO_COND_TIMESTEP, VISUAL_COND_TIMESTEP, PackedLayout, pack_audio, patchify_video,
     )
@@ -160,7 +160,7 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
         raise ValueError("Connect positive conditioning from a MiniMax H3 text encoder.")
 
     clean = video[0].detach().to(device="cpu", dtype=torch.float32)
-    audio_scale = video_shift / AUDIO_SHIFT
+    audio_scale = video_shift / audio_shift
     audio_clean = (audio[0].detach().to(device="cpu", dtype=torch.float32) * audio_scale
                    if audio is not None else torch.empty((32, 2, 0)))
     t, h, w = clean.shape[1:]
@@ -214,6 +214,6 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
         step_noise_video=torch.randn((step_count, *clean.shape), generator=rng),
         step_noise_audio=torch.randn((step_count, *audio_clean.shape), generator=rng),
         sigmas=sigmas, sampler=torch.tensor(list(sampler.encode("ascii")), dtype=torch.uint8),
-        shift_video=torch.tensor(video_shift), shift_audio=torch.tensor(AUDIO_SHIFT),
+        shift_video=torch.tensor(video_shift), shift_audio=torch.tensor(audio_shift),
     )
     return {key: value.contiguous() for key, value in request.items()}

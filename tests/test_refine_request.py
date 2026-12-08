@@ -143,6 +143,8 @@ class TelaRefineRequestTest(unittest.TestCase):
                 },
             )]
             req = build_request(video, None, positive, torch.tensor([0.2, 0.0]), seed=9)
+            self.assertEqual(req["shift_audio"].item(), 3.0)
+            self.assertEqual(req["audio_scale"].item(), 4.0)
             self.assertEqual(req["segments"][:, :3].tolist(), [[0, 2, 0], [2, 3, 3], [3, 4, 1], [4, 5, 6]])
             self.assertEqual(float(req["cond_video"][0, 0]), 7.0)
             self.assertEqual(float(req["cond_video"][1, 0]), 2.0)
@@ -155,7 +157,9 @@ class TelaRefineRequestTest(unittest.TestCase):
                     "minimax_refs": [{"kind": "image", "latent": torch.zeros((1, 24, 1, 2, 2)), "latent_h": 2, "latent_w": 2}],
                 },
             )]
-            req_aug = build_request(video, None, zero_pos, torch.tensor([0.1, 0.0]), seed=9)
+            req_aug = build_request(video, None, zero_pos, torch.tensor([0.1, 0.0]), seed=9, audio_shift=2.0)
+            self.assertEqual(req_aug["shift_audio"].item(), 2.0)
+            self.assertEqual(req_aug["audio_scale"].item(), 6.0)
             self.assertFalse(torch.allclose(req_aug["cond_video"][0], req_aug["cond_video"][1]))
             self.assertFalse(torch.allclose(req_aug["cond_video"][0], 0.1 * req_aug["noise_video"].reshape(-1)[:96]))
 

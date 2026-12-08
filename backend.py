@@ -1,7 +1,9 @@
 """Build and execute an isolated Tela CLI render."""
 from contextlib import contextmanager
+from base64 import b64decode
 from dataclasses import dataclass
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 import gc
 import json
@@ -102,11 +104,19 @@ def make_comfy_progress_callback():
     except Exception:
         return None
 
-    def report(value: int, total: int) -> None:
+    warned = False
+
+    def report(value: int, total: int, *, image=None) -> None:
+        nonlocal warned
         try:
-            api.execution.set_progress(value, total)
-        except Exception:
-            pass
+            if image is None:
+                api.execution.set_progress(value, total)
+            else:
+                api.execution.set_progress(value, total, preview_image=image)
+        except Exception as error:
+            if image is not None and not warned:
+                logger.warning("ComfyUI could not display the Tela live preview: %s", error)
+                warned = True
 
     return report
 
@@ -265,7 +275,7 @@ def probe_tela_runtime(executable: Path):
         report = read_doctor_text(doctor, diagnostic_env, flags)
     abi = report.get("abi_version") if isinstance(report, dict) else None
     if type(abi) is not int or abi not in SUPPORTED_H3_ABIS:
-        raise RuntimeError(f"Tela CLI reported H3 ABI {abi}. Supported H3 ABIs: 2 and 4.")
+        raise RuntimeError(f"Tela CLI reported H3 ABI {abi}. Supported H3 ABIs: 2, 4 and 5.")
     # The CLI's top-level status also requires its own model folder and FFmpeg.
     # ComfyUI locates weights and handles sampler input/output separately.
     gpu = report.get("gpu") or {}
@@ -431,13 +441,34 @@ def _read_progress(progress_file: Path | None, last_reported, on_progress):
     return last_reported
 
 
+def _read_live_preview(preview_file, last_sequence, current, on_progress):
+    if preview_file is None or on_progress is None:
+        return last_sequence
+    from PIL import Image
+
+    try:
+        payload = json.loads(preview_file.read_text(encoding="ascii"))
+        sequence = int(payload["sequence"])
+        if sequence <= last_sequence:
+            return last_sequence
+        with Image.open(BytesIO(b64decode(payload["jpeg"]))) as image:
+            pair = int(payload["value"]), int(payload["max"])
+            if current and current[1] > 0:
+                pair = (max(current[0], pair[0]), current[1]) if current[1] == pair[1] else current
+            on_progress(*pair, image=image.copy())
+    except (OSError, ValueError, KeyError, TypeError):
+        return last_sequence
+    return sequence
+
+
 def run_output_process(
     command, output: Path, check_interrupted, description: str,
-    *, progress_file: Path | None = None, on_progress=None, env=None, cwd=None,
+    *, progress_file: Path | None = None, preview_file: Path | None = None, on_progress=None, env=None, cwd=None,
 ) -> None:
     log_path = output.with_suffix(".log")
     check_interrupted()
     last_reported = None
+    last_sequence = 0
     popen_kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     with log_path.open("wb") as log:
         process = subprocess.Popen(
@@ -448,6 +479,7 @@ def run_output_process(
             while process.poll() is None:
                 check_interrupted()
                 last_reported = _read_progress(progress_file, last_reported, on_progress)
+                last_sequence = _read_live_preview(preview_file, last_sequence, last_reported, on_progress)
                 try:
                     process.wait(timeout=0.25)
                 except subprocess.TimeoutExpired:

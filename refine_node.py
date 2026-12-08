@@ -11,11 +11,11 @@ from comfy_api.latest import io
 from safetensors.torch import load_file, save_file
 
 from .backend import (
-    LoRA, allocate_comfy_task_directory, find_executable, prepare_vram_for_subprocess, run_output_process,
+    LoRA, allocate_comfy_task_directory, find_executable, manual_runtime_identity, prepare_vram_for_subprocess, run_output_process,
     tela_subprocess_env,
 )
 from .nodes import MISSING_CHECKPOINT, TelaRuntimeNode, checkpoint_names, lora_names
-from .refine_request import VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
+from .refine_request import AUDIO_SHIFT, VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
 
 
 logger = logging.getLogger(__name__)
@@ -60,8 +60,13 @@ class TelaRefineLatent(TelaRuntimeNode):
 
 
 def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, seed, vram_budget,
-                  video_shift=VIDEO_SHIFT, *, spark=None):
+                  video_shift=VIDEO_SHIFT, *, spark=None, audio_shift=AUDIO_SHIFT):
     executable = find_executable()
+    if sampler == "res_multistep":
+        stat = executable.stat()
+        _, abi = manual_runtime_identity(executable, stat.st_mtime_ns, stat.st_size)
+        if abi < 5:
+            raise ValueError("res_multistep requires Tela v0.5.8 (H3 ABI 5). Use Euler or LCM with this runtime.")
     checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
     work = allocate_comfy_task_directory("mie-tela-refine-")
     request_path = work / "request.safetensors"
@@ -77,7 +82,7 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
         command.extend(("--lora", lora.argument()))
 
     try:
-        save_file(build_request(video, audio, positive, sigmas, seed, sampler, video_shift), request_path)
+        save_file(build_request(video, audio, positive, sigmas, seed, sampler, video_shift, audio_shift=audio_shift), request_path)
         prepare_vram_for_subprocess(model_management)
         run_output_process(command, output, model_management.throw_exception_if_processing_interrupted,
                            "a refined H3 latent", env=tela_subprocess_env(executable), cwd=work)

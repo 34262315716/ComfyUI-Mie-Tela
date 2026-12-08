@@ -1,6 +1,7 @@
 """A Pika Ref2VA render that can feed the native H3 latent upscaler."""
 
 import json
+import logging
 from pathlib import Path
 import sys
 
@@ -20,9 +21,11 @@ from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_weight, save_reference,
 )
+from .refine_request import AUDIO_SHIFT
 
 
 PIKA_REF2VA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
+logger = logging.getLogger(__name__)
 
 
 class TelaPikaLatent(TelaRuntimeNode):
@@ -84,7 +87,8 @@ def video_at_h3_fps(components):
 def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
-                    vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False):
+                    vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False,
+                    audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False):
     executable = find_executable()
     library = find_h3_library(executable)
     tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
@@ -111,12 +115,30 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                 sound = work / f"{key}.npy"
                 np.save(sound, reference_audio_samples(audio).numpy(), allow_pickle=False)
                 media.update({key: str(sound), f"{key}_rate": audio["sample_rate"]})
+        if audio_refs:
+            media["audio_refs"] = []
+            for index, audio in enumerate(audio_refs, start=1):
+                sound = work / f"audio-reference-{index}.npy"
+                np.save(sound, reference_audio_samples(audio).numpy(), allow_pickle=False)
+                media["audio_refs"].append({"path": str(sound), "rate": audio["sample_rate"]})
         if audio_mode == "forced" and reference_audio is None and guide_audio is None:
             raise ValueError("Forced audio needs a reference audio clip or a guide video with an audio track.")
         # Keep tela.log in ComfyUI's temp folder for post-run inspection and failed renders.
         output_dir = allocate_comfy_task_directory("mie-tela-latent-")
         output = output_dir / "tela.npz"
         progress_file = output_dir / "progress.json"
+        preview_file = work / "preview.json" if live_preview else None
+        if preview_file is not None:
+            try:
+                from comfy.latent_formats import MiniMaxH3Video
+
+                media["live_preview"] = {
+                    "path": str(preview_file), "factors": MiniMaxH3Video.latent_rgb_factors,
+                    "bias": MiniMaxH3Video.latent_rgb_factors_bias,
+                }
+            except (ImportError, AttributeError):
+                logger.warning("The MiniMax H3 color transform is unavailable. Rendering without live preview.")
+                preview_file = None
         config = work / "render.json"
         # Tela uses these paths both in its filesystem API and as FFmpeg arguments.
         first_frame = save_reference(first, work / "first.png")
@@ -130,7 +152,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "audio_vae": str(resolve_weight("vae", audio_vae, AUDIO_VAE)),
             "sampler": sampler, "knots": knots, "explicit_schedule": explicit_schedule,
             "loras": [lora.argument() for lora in loras],
-            "shift": f"{video_shift:g}/3", "audio_mode": audio_mode,
+            "shift": f"{video_shift:g}/{audio_shift:g}", "audio_mode": audio_mode,
             "first_frame": first_frame.name if first_frame else None,
             "last_frame": last_frame.name if last_frame else None,
             "references": [str(path) for path in references],
@@ -146,10 +168,12 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         prepare_vram_for_subprocess(model_management)
         try:
             description = "a native H3 latent with Force Single Pass enabled" if force_single_pass else "a native H3 latent"
+            if sampler == "res_multistep" and reference_video is not None and not force_single_pass:
+                description += " (res_multistep needs single-pass or pin windowing; guided auto windowing can choose average)"
             run_output_process(
                 [sys.executable, str(worker), str(config), str(output)],
                 output, model_management.throw_exception_if_processing_interrupted, description,
-                progress_file=progress_file, on_progress=make_comfy_progress_callback(),
+                progress_file=progress_file, preview_file=preview_file, on_progress=make_comfy_progress_callback(),
                 env=tela_subprocess_env(executable, library=library), cwd=work,
             )
             with np.load(output, allow_pickle=False) as data:

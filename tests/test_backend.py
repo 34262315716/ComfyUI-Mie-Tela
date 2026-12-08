@@ -1,3 +1,6 @@
+from base64 import b64encode
+from io import BytesIO
+import json
 import os
 import pathlib
 import sys
@@ -293,6 +296,25 @@ class RenderCommandTest(unittest.TestCase):
 
 
 class OutputProcessTest(unittest.TestCase):
+    def test_preview_uses_latest_sequence_without_rewinding_progress(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "preview.json"
+            jpeg = BytesIO()
+            Image.new("RGB", (64, 32), (50, 100, 150)).save(jpeg, format="JPEG")
+            payload = {"sequence": 2, "value": 1, "max": 4, "jpeg": b64encode(jpeg.getvalue()).decode("ascii")}
+            path.write_text(json.dumps(payload), encoding="ascii")
+            on_progress = Mock()
+            seq = backend._read_live_preview(path, 0, (3, 4), on_progress)
+            self.assertEqual(seq, 2)
+            self.assertEqual(on_progress.call_args.args, (3, 4))
+            self.assertEqual(on_progress.call_args.kwargs["image"].size, (64, 32))
+            self.assertEqual(backend._read_live_preview(path, seq, (4, 4), on_progress), seq)
+            on_progress.assert_called_once()
+            path.write_text("partial", encoding="ascii")
+            self.assertEqual(backend._read_live_preview(path, seq, (4, 4), on_progress), seq)
+
     def test_progress_file_reports_updates_during_process_execution(self):
         seen = []
         with tempfile.TemporaryDirectory() as directory:

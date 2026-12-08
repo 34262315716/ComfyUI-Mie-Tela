@@ -1,6 +1,7 @@
 """A shared ComfyUI interface for Tela H3 generation and refinement."""
 
 from fractions import Fraction
+import re
 
 import comfy.sd
 import comfy.utils
@@ -16,7 +17,7 @@ from .nodes import (
 )
 from .refine_node import refine_latent
 from .refine_request import (
-    align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
+    AUDIO_SHIFT, align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
     split_latents, video_geometry,
 )
 
@@ -25,6 +26,26 @@ CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
 SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
 ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on"}
+BASE_VRAM_BUDGETS = ["auto", "6gb", "8gb", "12gb", "16gb"]
+SAMPLER_OVERRIDES = ("euler", "lcm", "res_multistep")
+
+
+def effective_vram_budget(budget, custom):
+    custom = custom.strip().lower()
+    if not custom:
+        return budget
+    match = re.fullmatch(r"([0-9]{1,7})(mb|mib|gb|gib)", custom)
+    if match:
+        amount = int(match[1])
+        unit = "mb" if match[2].startswith("m") else "gb"
+        if 0 < amount <= (1024 * 1024 if unit == "mb" else 1024):
+            return f"{amount}{unit}"
+    raise ValueError("Enter a positive custom Tela VRAM budget such as 7230mb or 24gb, up to 1024 GiB.")
+
+
+def ordered_reference_audio(original, additional):
+    clips = (original, *((additional or {}).get(f"audio_{i}") for i in range(2)))
+    return tuple(clip for clip in clips if clip is not None)
 
 
 def load_vae(selection, default_filename, cache=None):
@@ -100,7 +121,8 @@ def sampler_schema(node_id, display_name, model_type=None):
                      tooltip="Steps for the selected sampler and scheduler. The pika_6 preset uses six steps."),
         io.Float.Input("denoise", default=1.0, min=0.0, max=1.0, step=0.01),
         io.Int.Input("seed", default=66, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
-        io.Combo.Input("vram_budget", options=["auto", "6gb", "8gb", "12gb", "16gb"], default="auto"),
+        io.Combo.Input("vram_budget", options=BASE_VRAM_BUDGETS + (["24gb", "32gb"] if model_type else []),
+                       default="auto", optional=model_type is not None),
     ]
     if model_type is None:
         controls = [start, io.Combo.Input("model_type", options=["Ref2VA", "FL2VA"]), model, prompt, *sampling]
@@ -117,7 +139,7 @@ def sampler_schema(node_id, display_name, model_type=None):
             start,
             *sampling,
             io.Float.Input("video_shift", default=12.0, min=1.0, max=24.0, step=0.1,
-                           tooltip="Video flow shift. The audio shift is 3."),
+                           tooltip="Video flow shift."),
             prompt,
         ]
 
@@ -153,16 +175,30 @@ def sampler_schema(node_id, display_name, model_type=None):
         ))
         inputs.extend((
             io.Sigmas.Input("sigmas", display_name="Sigmas", optional=True,
-                            tooltip="Connect a SIGMAS node to override the scheduler and step count with Euler, LCM or PiFlow."),
+                            tooltip="Connect a SIGMAS node to override the scheduler and step count."),
             io.Sampler.Input("sampler_override", display_name="Sampler Override", optional=True,
-                             tooltip="Connect KSamplerSelect set to euler or lcm to override the sampler widget."),
+                             tooltip="Connect KSamplerSelect set to euler, lcm, or res_multistep. res_multistep requires Tela v0.5.8."),
             io.Combo.Input("attention_mode", options=list(ATTENTION_MODES), default="default",
                            display_name="Attention", optional=True, socketless=True, advanced=True,
                            tooltip="Use Tela's defaults, force dense attention, or enable Spark-H3 where supported."),
             io.Combo.Input("scheduler", options=["default", *samplers.SCHEDULER_NAMES], default="default",
                            display_name="Scheduler", optional=True, socketless=True, advanced=True,
                            tooltip="Use the sampler's default schedule or a ComfyUI scheduler. A connected SIGMAS input takes precedence."),
+            io.Float.Input("audio_shift", display_name="Audio Shift", default=AUDIO_SHIFT, min=0.1, max=24.0,
+                           step=0.1, optional=True, socketless=True, advanced=True, tooltip="Audio flow shift."),
+            io.String.Input("custom_vram_budget", display_name="Custom VRAM Budget", default="",
+                            optional=True, socketless=True, advanced=True,
+                            tooltip="Optional Tela budget such as 7230mb or 24gb. Overrides the VRAM Budget menu."),
+            io.Boolean.Input("live_preview", display_name="Live Preview", default=False,
+                             optional=True, socketless=True, advanced=True,
+                             tooltip="Show sampling previews when starting from an empty latent on Tela ABI 4 or 5."),
         ))
+        if model_type == "Ref2VA":
+            inputs.append(io.Autogrow.Input(
+                "additional_reference_audio", optional=True,
+                template=io.Autogrow.TemplatePrefix(input=io.Audio.Input("reference_audio"), prefix="audio_", min=0, max=2),
+                tooltip="Adds up to two independent reference clips on Tela v0.5.8.",
+            ))
         outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
 
     return io.Schema(
@@ -213,17 +249,18 @@ def tela_sampler_name(comfy_sampler):
     function = getattr(comfy_sampler, "sampler_function", None)
     has_options = getattr(comfy_sampler, "extra_options", None) or getattr(comfy_sampler, "inpaint_options", None)
     if function is not None and not has_options:
-        for name in ("euler", "lcm"):
+        for name in SAMPLER_OVERRIDES:
             if function is samplers.sampler_object(name).sampler_function:
                 return name
-    raise ValueError("Tela Sampler Override supports KSamplerSelect set to euler or lcm without extra options.")
+    raise ValueError("Tela Sampler Override supports KSamplerSelect set to euler, lcm, or res_multistep without extra options.")
 
 
 def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, steps, denoise, seed,
-              vram_budget, lora_stack=None, reference_image=None, last_frame=None, reference_images=None,
+              vram_budget="auto", lora_stack=None, reference_image=None, last_frame=None, reference_images=None,
               reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0,
               text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False,
-              force_single_pass=False, sigmas=None, sampler_override=None, attention_mode="default", scheduler="default"):
+              force_single_pass=False, sigmas=None, sampler_override=None, attention_mode="default", scheduler="default",
+              audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -253,10 +290,18 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         raise ValueError("Select a checkpoint for the Tela H3 sampler.")
     if not prompt.strip():
         raise ValueError("Enter a prompt for the Tela H3 sampler.")
+    vram_budget = effective_vram_budget(vram_budget, custom_vram_budget)
+    audio_references = ordered_reference_audio(reference_audio, additional_reference_audio)
+    if len(audio_references) > 1:
+        if start_from != "empty latent":
+            raise ValueError("Multiple standalone reference audios are available when starting from an empty latent.")
+        if source_audio is not None:
+            raise ValueError("Keep Audio uses one fixed soundtrack. Disconnect it to generate audio from multiple reference clips.")
+    reference_audio = audio_references[0] if len(audio_references) == 1 else None
     extra = ordered_reference_pictures(reference_images)
     validate_reference_inputs(model_type, primary_picture=reference_image is not None,
                               extra_picture_count=len(extra), guide=reference_video is not None,
-                              audio=reference_audio is not None)
+                              audio=bool(audio_references))
     if last_frame is not None and model_type != "FL2VA":
         raise ValueError("The last frame socket is for FL2VA. Use Reference Pictures in Ref2VA.")
     if isinstance(reference_video, torch.Tensor):
@@ -283,7 +328,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
             text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images,
             vae_tileshare=vae_tileshare, force_single_pass=force_single_pass, spark=spark,
-            explicit_schedule=explicit_schedule,
+            explicit_schedule=explicit_schedule, audio_shift=audio_shift, live_preview=live_preview,
+            audio_refs=audio_references if len(audio_references) > 1 else (),
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
 
@@ -300,7 +346,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         out_audio = silent_audio(frames)
     # ComfyUI tracks patchers by weak reference. Keep them alive through the VRAM handoff.
     refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, schedule, seed, vram_budget,
-                            video_shift, spark=spark)
+                            video_shift, spark=spark, audio_shift=audio_shift)
     del clip
     vae_cache.clear()
     return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)

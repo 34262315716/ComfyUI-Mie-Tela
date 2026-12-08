@@ -2,23 +2,28 @@ import { app } from "../../scripts/app.js";
 
 const NODE_ID = "MieTelaRef2VASampler";
 const PICTURE_SOCKET = /^reference_images[.]ref_image_(\d+)$/;
+const AUDIO_SOCKET = /^additional_reference_audio[.]audio_(\d+)$/;
 
 const MEDIA_LABELS = {
     reference_video: { empty: "Add Reference Video", connected: "Video 1" },
-    reference_audio: { empty: "Add Reference Audio", connected: "Audio 1" },
 };
 
 function presentReferences(node) {
     const pictureSlots = [];
+    const audioSlots = [];
     for (const input of node.inputs ?? []) {
-        if (input.name === "reference_images" && input.type === "COMFY_AUTOGROW_V3") {
-            // ComfyUI keeps this group internally to manage the real IMAGE inputs.
+        if (["reference_images", "additional_reference_audio"].includes(input.name) && input.type === "COMFY_AUTOGROW_V3") {
             input.hidden = true;
             continue;
         }
         const picture = PICTURE_SOCKET.exec(input.name);
         if (picture) {
             pictureSlots.push({ input, index: Number(picture[1]) });
+            continue;
+        }
+        const audio = AUDIO_SOCKET.exec(input.name);
+        if (audio || input.name === "reference_audio") {
+            audioSlots.push({ input, index: audio ? Number(audio[1]) + 1 : 0 });
             continue;
         }
         const labels = MEDIA_LABELS[input.name];
@@ -30,6 +35,13 @@ function presentReferences(node) {
     let connectedIndex = 0;
     for (const { input } of pictureSlots) {
         input.label = input.link == null ? "Add Reference Picture" : "Picture " + (++connectedIndex);
+    }
+    audioSlots.sort((a, b) => a.index - b.index);
+    let nextAudio = 1;
+    const hasAudio = audioSlots.some(({ input }) => input.link != null);
+    for (const { input, index } of audioSlots) {
+        if (index > 0) input.hidden = !hasAudio;
+        input.label = input.link == null ? "Add Reference Audio" : "Audio " + nextAudio++;
     }
     node.setDirtyCanvas?.(true, true);
 }

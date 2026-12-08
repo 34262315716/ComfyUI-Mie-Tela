@@ -44,6 +44,12 @@ app.registerExtension({
     beforeConfigureGraph(graphData) {
         for (const node of graphData.nodes ?? []) {
             if (!SAMPLERS.has(node.type) || !Array.isArray(node.widgets_values)) continue;
+            const budgetSlot = CONTROLS.indexOf("vram_budget");
+            if (typeof node.widgets_values[budgetSlot] === "number") {
+                // These graphs saved Video Shift and Prompt before the optional budget.
+                const [budget] = node.widgets_values.splice(budgetSlot + 2, 1);
+                node.widgets_values.splice(budgetSlot, 0, budget ?? "auto");
+            }
             if (!["empty latent", "input latent"].includes(node.widgets_values[0])) continue;
 
             // The earliest weight widgets stored Text Encoder ahead of the two optional VAEs.
@@ -67,6 +73,14 @@ app.registerExtension({
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function (...args) {
             const result = onNodeCreated?.apply(this, args);
+            // Some ComfyUI frontends append optional widgets after required ones.
+            // Keep the saved widget order while allowing API prompts to omit the budget.
+            const budgetIndex = this.widgets?.findIndex((widget) => widget.name === "vram_budget");
+            const shiftIndex = this.widgets?.findIndex((widget) => widget.name === "video_shift");
+            if (shiftIndex >= 0 && budgetIndex > shiftIndex) {
+                const [budget] = this.widgets.splice(budgetIndex, 1);
+                this.widgets.splice(shiftIndex, 0, budget);
+            }
             const sampler = this.widgets?.find((widget) => widget.name === "sampler");
             const steps = this.widgets?.find((widget) => widget.name === "steps");
             const denoise = this.widgets?.find((widget) => widget.name === "denoise");

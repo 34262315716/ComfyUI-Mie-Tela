@@ -1,18 +1,21 @@
 """Run Tela's H3 ABI in a separate process and transfer its native video latent."""
 
 from contextlib import nullcontext
+from base64 import b64encode
 import ctypes as c
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import re
 import sys
+from time import monotonic
 
 
 RGB = c.POINTER(c.c_uint8)
 PCM = c.POINTER(c.c_float)
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
-SUPPORTED_H3_ABIS = (2, 4)
+SUPPORTED_H3_ABIS = (2, 4, 5)
 
 
 class Picture(c.Structure):
@@ -48,6 +51,26 @@ class InputsV4(Inputs):
     _fields_ = [("guides", c.POINTER(GuideVideo)), ("guide_count", c.c_int)]
 
 
+class PictureV5(Picture):
+    _fields_ = [("window_mask", c.c_uint64)]
+
+
+class GuideVideoV5(GuideVideo):
+    _fields_ = [("window_mask", c.c_uint64)]
+
+
+class AudioRef(c.Structure):
+    _fields_ = [("pcm", PCM), ("samples", c.c_int), ("rate", c.c_int), ("channels", c.c_int)]
+
+
+class InputsV5(c.Structure):
+    _fields_ = [(name, c.POINTER(PictureV5) if name == "sheets" else field)
+                for name, field in Inputs._fields_] + [
+        ("guides", c.POINTER(GuideVideoV5)), ("guide_count", c.c_int),
+        ("audio_refs", c.POINTER(AudioRef)), ("audio_ref_count", c.c_int),
+    ]
+
+
 class OutputSpec(c.Structure):
     _fields_ = [
         ("fps", c.c_float), ("latent_c", c.c_int), ("latent_t", c.c_int),
@@ -73,7 +96,111 @@ class ProgressPrefix(c.Structure):
     ]
 
 
+class ProgressEvent(ProgressPrefix):
+    _fields_ = [
+        ("frames", c.c_int), ("width", c.c_int), ("height", c.c_int),
+        ("video_t", c.c_int), ("video_h", c.c_int), ("video_w", c.c_int),
+        ("packed_rows", c.c_int), ("resident_blocks", c.c_int), ("total_blocks", c.c_int),
+        ("is_spark", c.c_int), ("spark_topk", c.c_float), ("cc", c.c_int),
+        ("gpu_name", c.c_char_p), ("quant", c.c_char_p),
+        ("vram_budget", c.c_size_t), ("stream_bytes", c.c_size_t),
+        ("stage_ms", c.c_double), ("encode_ms", c.c_double), ("dit_ms", c.c_double), ("decode_ms", c.c_double),
+        ("denoised", PCM), ("is_device", c.c_int), ("cuda_stream", c.c_void_p), ("label", c.c_char_p),
+        ("decoded_rgb", RGB), ("decoded_w", c.c_int), ("decoded_h", c.c_int), ("latent_channels", c.c_int),
+        ("step_tflops", c.c_double),
+    ]
+
+
 PROGRESS_FN = c.CFUNCTYPE(None, c.c_void_p, c.POINTER(ProgressPrefix))
+
+
+def open_preview_cuda():
+    # The approved cu128 builds load the CUDA 12 runtime in this worker.
+    cuda = c.CDLL("cudart64_12.dll" if os.name == "nt" else "libcudart.so.12")
+    cuda.cudaMemcpy2DAsync.argtypes = [c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t,
+                                      c.c_size_t, c.c_size_t, c.c_int, c.c_void_p]
+    cuda.cudaMemcpy2DAsync.restype = c.c_int
+    cuda.cudaStreamSynchronize.argtypes = [c.c_void_p]
+    cuda.cudaStreamSynchronize.restype = c.c_int
+    return cuda
+
+
+def copy_preview_latent(event, cuda=None):
+    import numpy as np
+
+    t, h, w = event.video_t, event.video_h, event.video_w
+    if not event.denoised or min(t, h, w) <= 0 or max(t, h, w) > 4096 or event.latent_channels not in (0, 24):
+        raise ValueError("Tela returned an invalid H3 preview latent.")
+    index = t // 2
+    if not event.is_device:
+        source = np.ctypeslib.as_array(event.denoised, shape=(24 * t * h * w,)).reshape(24, t, h, w)
+        return source[:, index].copy()
+    if cuda is None:
+        raise RuntimeError("CUDA runtime is unavailable for Tela GPU previews.")
+    planes = np.empty((24, h, w), dtype=np.float32)
+    plane_bytes = h * w * planes.itemsize
+    source = c.cast(event.denoised, c.c_void_p).value + index * plane_bytes
+    error = cuda.cudaMemcpy2DAsync(planes.ctypes.data, plane_bytes, source, t * plane_bytes,
+                                   plane_bytes, 24, 2, event.cuda_stream)  # 2 = cudaMemcpyDeviceToHost
+    if not error:
+        error = cuda.cudaStreamSynchronize(event.cuda_stream)
+    if error:
+        raise RuntimeError(f"CUDA could not copy the Tela preview latent (error {error}).")
+    return planes
+
+
+class LivePreview:
+    def __init__(self, settings):
+        import numpy as np
+
+        self.path = Path(settings["path"])
+        self.staging = self.path.with_suffix(".tmp")
+        self.factors = np.asarray(settings["factors"], dtype=np.float32)
+        self.bias = np.asarray(settings["bias"], dtype=np.float32)
+        self.next_frame = 0
+        self.sequence = 0
+        self.cuda = None
+        self.gpu_failed = False
+        self.warned = False
+
+    def submit(self, event, progress):
+        import numpy as np
+        from PIL import Image
+
+        now = monotonic()
+        if now < self.next_frame or (event.is_device and self.gpu_failed):
+            return
+        self.next_frame = now + 1
+        try:
+            if event.is_device and self.cuda is None:
+                self.cuda = open_preview_cuda()
+            planes = copy_preview_latent(event, self.cuda)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.gpu_failed = bool(event.is_device)
+            self.warn(error)
+            return
+        try:
+            rgb = planes.transpose(1, 2, 0) @ self.factors + self.bias
+            image = Image.fromarray(np.uint8(np.clip(rgb * 127.5 + 127.5, 0, 255)))
+            scale = 256 / max(image.size)
+            image = image.resize(tuple(max(1, round(length * scale)) for length in image.size), Image.Resampling.BILINEAR)
+            encoded = BytesIO()
+            image.save(encoded, format="JPEG", quality=80)
+            value, total = progress
+            self.staging.write_text(json.dumps({"sequence": self.sequence + 1, "value": value, "max": total,
+                                               "jpeg": b64encode(encoded.getvalue()).decode("ascii")}), encoding="ascii")
+            self.staging.replace(self.path)
+            if self.sequence == 0:
+                source = "GPU" if event.is_device else "CPU"
+                print(f"[tela:perf] STEP_X0 preview source={source} preview=off", file=sys.stderr, flush=True)
+            self.sequence += 1
+        except (OSError, ValueError) as error:
+            self.warn(error)
+
+    def warn(self, error):
+        if not self.warned:
+            print(f"[tela:perf:warn] Tela live preview: {error}", file=sys.stderr, flush=True)
+            self.warned = True
 
 
 def progress_units(stage: int, step: int, steps: int, block: int, blocks: int, fallback_steps: int) -> tuple[int, int]:
@@ -103,7 +230,7 @@ class RenderProgress:
         self.windowed = False
 
     def update(self, stage: int, step: int, steps: int, block: int, blocks: int) -> tuple[int, int] | None:
-        if self.abi == 4:
+        if self.abi >= 4:
             if stage == 2:
                 self.windowed = steps > self.steps
                 self.steps = steps or self.steps
@@ -149,6 +276,8 @@ def pika_options(job, abi=2):
 
 
 def generation_options(job, abi=2):
+    if job["sampler"] == "res_multistep" and abi < 5:
+        raise ValueError("res_multistep requires Tela v0.5.8 (H3 ABI 5). Use Euler or LCM with this runtime.")
     knots = job["knots"]
     options = [
         f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
@@ -169,7 +298,7 @@ def generation_options(job, abi=2):
         else:
             # The quant option also assigns a preset filename. The explicit selection must win.
             options.insert(0, "quant=vae-video-dec=int8")
-            print("[tela:perf:warn] VAE TileShare is unavailable in ABI 4. Using the standard INT8 decoder.",
+            print(f"[tela:perf:warn] VAE TileShare is unavailable in ABI {abi}. Using the standard INT8 decoder.",
                   file=sys.stderr, flush=True)
     if job.get("force_single_pass"):
         options.append(f"window-frames={job['frames']}")
@@ -218,13 +347,17 @@ def library_abi(library):
 def bind(library):
     abi = library_abi(library)
     if abi not in SUPPORTED_H3_ABIS:
-        raise RuntimeError(f"Unsupported Tela H3 ABI {abi}. Supported H3 ABIs: 2 and 4.")
-    input_type = InputsV4 if abi == 4 else Inputs
-    structures = [("h3_picture_bytes", Picture), ("h3_inputs_bytes", input_type), ("h3_outputs_bytes", Outputs)]
-    if abi == 4:
-        structures += [("h3_video_bytes", GuideVideo), ("h3_output_spec_bytes", OutputSpec)]
+        raise RuntimeError(f"Unsupported Tela H3 ABI {abi}. Supported H3 ABIs: 2, 4 and 5.")
+    input_type = {2: Inputs, 4: InputsV4, 5: InputsV5}[abi]
+    structures = [("h3_picture_bytes", PictureV5 if abi == 5 else Picture),
+                  ("h3_inputs_bytes", input_type), ("h3_outputs_bytes", Outputs)]
+    if abi >= 4:
+        structures += [("h3_video_bytes", GuideVideoV5 if abi == 5 else GuideVideo),
+                       ("h3_output_spec_bytes", OutputSpec)]
         library.h3_get_output_spec.argtypes = [c.c_void_p, c.POINTER(OutputSpec)]
         library.h3_get_output_spec.restype = c.c_int
+    if abi == 5:
+        structures.append(("h3_audio_ref_bytes", AudioRef))
     for name, structure in structures:
         measure = getattr(library, name)
         measure.restype = c.c_size_t
@@ -255,16 +388,17 @@ def load_pcm(job, key):
     return None, 0
 
 
-def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, sound_rate):
+def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, sound_rate, audio_refs=()):
     if guide is not None:
         frames, height, width = guide.shape[:3]
-        if abi == 4:
-            video = GuideVideo(guide.ctypes.data_as(RGB), frames, width, height, fps)
+        if abi >= 4:
+            video_type = GuideVideoV5 if abi == 5 else GuideVideo
+            video = video_type(guide.ctypes.data_as(RGB), frames, width, height, fps)
             if guide_sound is not None:
                 video.audio = guide_sound.ctypes.data_as(PCM)
                 video.audio_samples, video.audio_channels = guide_sound.shape
                 video.audio_rate = guide_rate
-            inputs.guides = (GuideVideo * 1)(video)
+            inputs.guides = (video_type * 1)(video)
             inputs.guide_count = 1
         else:
             inputs.guide = guide.ctypes.data_as(RGB)
@@ -276,6 +410,14 @@ def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, soun
         inputs.audio = sound.ctypes.data_as(PCM)
         inputs.audio_samples, inputs.audio_channels = sound.shape
         inputs.audio_rate = sound_rate
+    if audio_refs:
+        if abi != 5:
+            raise ValueError("Multiple independent references require Tela v0.5.8 (H3 ABI 5).")
+        inputs.audio_refs = (AudioRef * len(audio_refs))(*(
+            AudioRef(audio.ctypes.data_as(PCM), audio.shape[0], rate, audio.shape[1])
+            for audio, rate in audio_refs
+        ))
+        inputs.audio_ref_count = len(audio_refs)
 
 
 def render(job, output):
@@ -297,8 +439,9 @@ def render(job, output):
         for image_path in job["references"]:
             with Image.open(image_path) as image:
                 references.append(np.array(image.convert("RGB")))
-        pictures = (Picture * len(references))(*(
-            Picture(img.ctypes.data_as(RGB), img.shape[1], img.shape[0], 0.0)
+        picture_type = PictureV5 if abi == 5 else Picture
+        pictures = (picture_type * len(references))(*(
+            picture_type(img.ctypes.data_as(RGB), img.shape[1], img.shape[0], 0.0)
             for img in references
         ))
         inputs = input_type(
@@ -309,7 +452,9 @@ def render(job, output):
         guide = np.load(job["guide"], mmap_mode="r", allow_pickle=False) if job.get("guide") else None
         guide_sound, guide_rate = load_pcm(job, "guide_sound")
         sound, sound_rate = load_pcm(job, "sound")
-        populate_media(inputs, abi, guide, job.get("guide_fps", 24), guide_sound, guide_rate, sound, sound_rate)
+        audio_refs = [(np.load(item["path"], mmap_mode="r", allow_pickle=False), item["rate"])
+                      for item in job.get("audio_refs", ())]
+        populate_media(inputs, abi, guide, job.get("guide_fps", 24), guide_sound, guide_rate, sound, sound_rate, audio_refs)
         engine = library.h3_open(native_options, len(options))
         if not engine:
             raise RuntimeError(native_error(library.h3_error(None)))
@@ -319,6 +464,15 @@ def render(job, output):
             fallback_steps = max(1, len(job.get("knots", "1,0").split(",")) - 1)
             progress = RenderProgress(fallback_steps, Path(output).with_suffix(".log"), abi)
             last_pair = None
+            live_preview = None
+            if job.get("live_preview"):
+                if abi >= 4:
+                    measure = library.h3_progress_event_bytes
+                    measure.restype = c.c_size_t
+                    if measure() == c.sizeof(ProgressEvent):
+                        live_preview = LivePreview(job["live_preview"])
+                if live_preview is None:
+                    print("[tela:perf:warn] This Tela runtime cannot provide live previews.", file=sys.stderr, flush=True)
 
             def _on_progress(_ctx, event_ptr):
                 nonlocal last_pair
@@ -326,6 +480,8 @@ def render(job, output):
                     return
                 ev = event_ptr.contents
                 pair = progress.update(ev.stage, ev.step, ev.steps, ev.block, ev.blocks)
+                if live_preview is not None and ev.stage == 4 and pair is not None:
+                    live_preview.submit(c.cast(event_ptr, c.POINTER(ProgressEvent)).contents, pair)
                 if pair is None or pair == last_pair:
                     return
                 last_pair = pair
@@ -338,10 +494,10 @@ def render(job, output):
             callback_ref = PROGRESS_FN(_on_progress)
             library.h3_set_progress(engine, c.cast(callback_ref, c.c_void_p), None)
         try:
-            if abi == 4:
+            if abi >= 4:
                 spec = OutputSpec()
                 if library.h3_get_output_spec(engine, c.byref(spec)) or (spec.family, spec.latent_c, spec.fps) != (b"h3", 24, 24):
-                    raise RuntimeError("Tela ABI 4 did not report the expected MiniMax H3 output spec.")
+                    raise RuntimeError(f"Tela ABI {abi} did not report the expected MiniMax H3 output spec.")
             result = Outputs()
             if library.h3_render(engine, c.byref(inputs), c.byref(result)):
                 raise RuntimeError(native_error(library.h3_error(engine)))

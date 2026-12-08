@@ -68,18 +68,25 @@ class SamplerNodeTest(unittest.TestCase):
         for node in (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler):
             with self.subTest(node=node.__name__):
                 schema = node.define_schema()
-                self.assertEqual([port["id"] for port in schema.inputs[-7:-4]],
+                new_ids = {"audio_shift", "custom_vram_budget", "live_preview", "additional_reference_audio"}
+                old_inputs = [port for port in schema.inputs if port["id"] not in new_ids]
+                self.assertEqual(schema.inputs[:len(old_inputs)], old_inputs)
+                self.assertEqual([port["id"] for port in old_inputs[-7:-4]],
                                  ["source_audio", "vae_tileshare", "force_single_pass"])
-                for port in schema.inputs[-6:-4]:
+                for port in old_inputs[-6:-4]:
                     self.assertTrue(port["optional"])
                     self.assertTrue(port["socketless"])
                     self.assertIs(port["default"], False)
-                self.assertEqual([port["id"] for port in schema.inputs[-4:]],
+                self.assertEqual([port["id"] for port in old_inputs[-4:]],
                                  ["sigmas", "sampler_override", "attention_mode", "scheduler"])
-                self.assertTrue(all(port["optional"] for port in schema.inputs[-4:]))
-                self.assertEqual(schema.inputs[-2]["default"], "default")
-                self.assertEqual(schema.inputs[-1]["default"], "default")
-                self.assertIn("karras", schema.inputs[-1]["options"])
+                self.assertTrue(all(port["optional"] for port in schema.inputs[len(old_inputs):]))
+                self.assertEqual(old_inputs[-2]["default"], "default")
+                self.assertEqual(old_inputs[-1]["default"], "default")
+                self.assertIn("karras", old_inputs[-1]["options"])
+                defaults = {port["id"]: port.get("default") for port in schema.inputs}
+                self.assertEqual(defaults["audio_shift"], 3.0)
+                self.assertEqual(defaults["custom_vram_budget"], "")
+                self.assertIs(defaults["live_preview"], False)
                 method = next(port for port in schema.inputs if port["id"] == "sampler")
                 self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow"])
                 self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images"])
@@ -88,16 +95,32 @@ class SamplerNodeTest(unittest.TestCase):
 
     def test_comfy_sampler_is_resolved_by_implementation_and_preserves_errors(self):
         native_names = {name: types.SimpleNamespace(sampler_function=object(), extra_options={}, inpaint_options={})
-                        for name in ("euler", "lcm")}
+                        for name in ("euler", "lcm", "res_multistep")}
         comfy_samplers = types.SimpleNamespace(sampler_object=native_names.__getitem__)
         with patch.object(sampler_node.comfy, "samplers", comfy_samplers, create=True):
             self.assertEqual(sampler_node.tela_sampler_name(native_names["lcm"]), "lcm")
+            self.assertEqual(sampler_node.tela_sampler_name(native_names["res_multistep"]), "res_multistep")
             with self.assertRaisesRegex(ValueError, "euler.*lcm"):
                 sampler_node.tela_sampler_name(types.SimpleNamespace(sampler_function=object()))
             configured = types.SimpleNamespace(**vars(native_names["euler"]))
             configured.inpaint_options = {"random": True}
             with self.assertRaisesRegex(ValueError, "euler.*lcm"):
                 sampler_node.tela_sampler_name(configured)
+
+    def test_custom_budget_precedence_and_validation(self):
+        self.assertEqual(sampler_node.effective_vram_budget("12gb", " 7230MiB "), "7230mb")
+        self.assertEqual(sampler_node.effective_vram_budget("32gb", ""), "32gb")
+        for invalid in ("32", "0gb", "12G", "1048577mb"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "budget"):
+                sampler_node.effective_vram_budget("auto", invalid)
+
+    def test_reference_audio_retains_original_port_and_compacts_extras(self):
+        audio = object()
+        second = object()
+        third = object()
+        self.assertEqual(sampler_node.ordered_reference_audio(audio, {"audio_1": third, "audio_0": second}),
+                         (audio, second, third))
+        self.assertEqual(sampler_node.ordered_reference_audio(None, {"audio_1": third}), (third,))
 
     def test_connected_sigmas_take_precedence_over_zero_denoise_widget(self):
         with (patch.object(sampler_node, "sampler_outputs"),
@@ -249,6 +272,8 @@ class SamplerNodeTest(unittest.TestCase):
                 job = json.loads(pathlib.Path(cmd[2]).read_text(encoding="utf-8"))
                 self.assertIs(job["vae_tileshare"], True)
                 self.assertIs(job["force_single_pass"], True)
+                self.assertEqual(job["shift"], "12/3")
+                self.assertNotIn("live_preview", job)
                 output.with_suffix(".log").write_text("stages sample_ms=12.3\n", encoding="utf-8")
                 np.savez(
                     output,
