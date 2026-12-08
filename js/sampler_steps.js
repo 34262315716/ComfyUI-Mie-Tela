@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 
 const SAMPLERS = new Set(["MieTelaFL2VASampler", "MieTelaRef2VASampler"]);
 const TELA_WEIGHT_NODES = new Set([
@@ -6,6 +7,8 @@ const TELA_WEIGHT_NODES = new Set([
     "MieTelaRender", "MieTelaAddLoRA",
 ]);
 const TELA_WEIGHTS = new Set(["checkpoint", "text_encoder", "video_vae", "audio_vae", "lora"]);
+const PREVIEW_CONTROLS = ["preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder"];
+const previewPanels = new WeakMap();
 const canonicalPath = (value) => value.replaceAll(String.fromCharCode(92), "/");
 const LEGACY_CONTROLS = [
     "start_from", "video_shift", "checkpoint", "prompt", "sampler", "steps", "denoise", "seed",
@@ -21,8 +24,47 @@ const WEIGHT_PLACEHOLDERS = {
     audio_vae: "(select a VAE file)",
 };
 
+function previewNode(id) {
+    let graph = app.graph;
+    let node;
+    for (const part of String(id).split(":")) {
+        node = graph?.getNodeById(Number(part));
+        graph = node?.subgraph;
+    }
+    return node;
+}
+
 app.registerExtension({
     name: "Mie.TelaSamplerSteps",
+    setup() {
+        const visiblePanels = new Set();
+        api.addEventListener("execution_start", () => {
+            for (const panel of visiblePanels) {
+                panel.widget.hidden = true;
+                panel.image.removeAttribute("src");
+            }
+            visiblePanels.clear();
+        });
+        api.addEventListener("mie_tela_live_preview", ({ detail }) => {
+            const node = previewNode(detail.node_id);
+            if (!SAMPLERS.has(node?.type) || !node.widgets?.find(w => w.name === "live_preview")?.value) return;
+            if (detail.mime !== "image/webp" && detail.mime !== "image/jpeg") return;
+            let panel = previewPanels.get(node);
+            if (!panel) {
+                const image = document.createElement("img");
+                image.alt = "Tela live sampling preview";
+                image.style.cssText = "width:100%;height:100%;object-fit:contain;min-height:144px;background:#151515";
+                const widget = node.addDOMWidget("tela_live_media", "tela_preview", image, { serialize: false });
+                panel = { image, widget };
+                previewPanels.set(node, panel);
+            }
+            panel.widget.hidden = false;
+            panel.image.src = `data:${detail.mime};base64,${detail.data}`;
+            visiblePanels.add(panel);
+            node.setSize([node.size[0], Math.max(node.size[1], node.computeSize()[1])]);
+            node.setDirtyCanvas(true, true);
+        });
+    },
     afterConfigureGraph() {
         const nodes = app.graph?._nodes ?? [];
         if (!nodes.some((node) => TELA_WEIGHT_NODES.has(node.type))) return;
@@ -86,6 +128,34 @@ app.registerExtension({
             const denoise = this.widgets?.find((widget) => widget.name === "denoise");
             if (!sampler || !steps) return result;
 
+            const livePreview = this.widgets.find((widget) => widget.name === "live_preview");
+            const previewFrames = this.widgets.find((widget) => widget.name === "preview_frames");
+            const syncPreview = () => {
+                const enabled = Boolean(livePreview?.value);
+                const animated = Number(previewFrames?.value) > 1;
+                for (const widget of this.widgets) {
+                    if (PREVIEW_CONTROLS.includes(widget.name)) {
+                        widget.hidden = !enabled || (widget.name === "preview_fps" && !animated);
+                    }
+                }
+                const panel = previewPanels.get(this);
+                if (!enabled && panel) {
+                    panel.widget.hidden = true;
+                    panel.image.removeAttribute("src");
+                }
+                this.setSize([this.size[0], Math.max(this.size[1], this.computeSize()[1])]);
+                this.setDirtyCanvas?.(true, true);
+            };
+            for (const widget of [livePreview, previewFrames]) {
+                if (!widget) continue;
+                const callback = widget.callback;
+                widget.callback = function (...values) {
+                    const callbackResult = callback?.apply(this, values);
+                    syncPreview();
+                    return callbackResult;
+                };
+            }
+
             const syncSteps = () => {
                 const fixed = sampler.value === "pika_6";
                 if (fixed) {
@@ -108,9 +178,11 @@ app.registerExtension({
             this.onConfigure = function (...config) {
                 const configureResult = onConfigure?.apply(this, config);
                 syncSteps();
+                syncPreview();
                 return configureResult;
             };
             syncSteps();
+            syncPreview();
             return result;
         };
     },

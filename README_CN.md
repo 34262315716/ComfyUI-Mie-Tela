@@ -51,7 +51,8 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 
 ### 实时预览和显存预算
 
-- **Live Preview** 在 Tela ABI 4 或 5 的 `empty latent` 采样过程中显示近似画面，默认关闭。
+- **Live Preview** 默认关闭。使用 Tela ABI 4 或 5 从 `empty latent` 开始采样时，打开它可显示**刷新间隔**（默认 1 秒）、**预览长边**（256 px）、**预览帧数**（1）和**预览解码器**。帧数大于 1 时会播放无声动画，并显示**播放帧率**（12 fps）。每次更新预览当前采样窗口。
+- **Latent2RGB** 是默认预览解码器。把 `taeh3.safetensors` 放进 `models/vae_approx`，再从 **Preview Decoder** 选择它，即可在 CPU 上用 Tiny VAE 解码一小段预览。Tiny VAE 不可用时回退到 Latent2RGB。
 - **VRAM Budget** 默认是 `auto`，也可选 `24gb` 和 `32gb`。**Custom VRAM Budget** 可填写 `7230mb` 等数值，填写后覆盖下拉值。Windows 上有工作流通过了 `3gb` 和 `4gb` 实测。低显存预算可能增加主机内存用量，本次 Linux RTX 3060 实例有 24 GiB 主机内存，`3gb` 测试时因主机内存不足中止。ComfyUI 的条件编码和 VAE 解码另有显存开销。
 
 **安装要求**。Windows x64 或 Linux x86_64，需要支持 CUDA 的 NVIDIA 显卡和兼容驱动。 [Sfumato Tela 项目](https://github.com/sfumato-ai/tela)
@@ -140,7 +141,7 @@ FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VA
 
 ## 示例工作流
 
-- 用 `7230mb` 自定义预算体验采样实时预览。[Tela FL2VA 预览和显存预算](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
+- 用 `7230mb` 自定义预算体验采样实时预览。把 **Preview Frames** 设为大于 1，即可在采样时预览动作。 [Tela FL2VA 预览和显存预算](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
 - 接入三段参考音频，并用匹配的 Ref2V 四步 LoRA、`res_multistep` 和自定义 SIGMAS 采样。导入后选择自己的参考图和三段音频。[Tela Ref2VA 三路音频和采样器覆盖](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json)
 - [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) 生成并保存视频，可按需连接首帧或尾帧。选好模型和 LoRA，宽高取 32 的倍数，帧数取 `17 × n + 5`。
 - [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) 先用 Pika Ref2VA 以 480 × 864 一采，再把 latent 放大到 704 × 1280，用 FL2VA、TaoMate（强度 0.75）、Euler 3 步和降噪 0.2 二采。导入后换成你自己的两张参考图。示例还需要 H3 3D latent 放大模型。成片沿用一采音轨。

@@ -16,6 +16,8 @@ RGB = c.POINTER(c.c_uint8)
 PCM = c.POINTER(c.c_float)
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 SUPPORTED_H3_ABIS = (2, 4, 5)
+PREVIEW_DEFAULTS = {"interval": 1.0, "size": 256, "frames": 1, "fps": 12, "decoder": "Latent2RGB"}
+TAEH3_NAME = "taeh3.safetensors"
 
 
 class Picture(c.Structure):
@@ -125,28 +127,43 @@ def open_preview_cuda():
     return cuda
 
 
-def copy_preview_latent(event, cuda=None):
+def copy_preview_latent(event, cuda=None, indices=None):
     import numpy as np
 
     t, h, w = event.video_t, event.video_h, event.video_w
     if not event.denoised or min(t, h, w) <= 0 or max(t, h, w) > 4096 or event.latent_channels not in (0, 24):
         raise ValueError("Tela returned an invalid H3 preview latent.")
-    index = t // 2
+    single = indices is None
+    indices = [t // 2] if single else indices
     if not event.is_device:
         source = np.ctypeslib.as_array(event.denoised, shape=(24 * t * h * w,)).reshape(24, t, h, w)
-        return source[:, index].copy()
-    if cuda is None:
-        raise RuntimeError("CUDA runtime is unavailable for Tela GPU previews.")
-    planes = np.empty((24, h, w), dtype=np.float32)
-    plane_bytes = h * w * planes.itemsize
-    source = c.cast(event.denoised, c.c_void_p).value + index * plane_bytes
-    error = cuda.cudaMemcpy2DAsync(planes.ctypes.data, plane_bytes, source, t * plane_bytes,
-                                   plane_bytes, 24, 2, event.cuda_stream)  # 2 = cudaMemcpyDeviceToHost
-    if not error:
-        error = cuda.cudaStreamSynchronize(event.cuda_stream)
-    if error:
-        raise RuntimeError(f"CUDA could not copy the Tela preview latent (error {error}).")
-    return planes
+        planes = np.stack([source[:, index] for index in indices])
+    else:
+        if cuda is None:
+            raise RuntimeError("CUDA runtime is unavailable for Tela GPU previews.")
+        planes = np.empty((len(indices), 24, h, w), dtype=np.float32)
+        plane_bytes = h * w * planes.itemsize
+        source = c.cast(event.denoised, c.c_void_p).value
+        for frame, index in zip(planes, indices):
+            error = cuda.cudaMemcpy2DAsync(frame.ctypes.data, plane_bytes, source + index * plane_bytes,
+                                           t * plane_bytes, plane_bytes, 24, 2, event.cuda_stream)
+            if error:
+                break
+        # Wait for any queued copies before the callback releases its borrowed CUDA pointer.
+        sync_error = cuda.cudaStreamSynchronize(event.cuda_stream)
+        if error or sync_error:
+            raise RuntimeError(f"CUDA could not copy the Tela preview latent (error {error or sync_error}).")
+    return planes[0] if single else planes
+
+
+def encode_preview(images, fps=12):
+    buffer = BytesIO()
+    if len(images) == 1:
+        images[0].save(buffer, format="JPEG", quality=80)
+    else:
+        images[0].save(buffer, format="WEBP", save_all=True, append_images=images[1:],
+                       duration=round(1000 / fps), loop=0, quality=80, method=0)
+    return b64encode(buffer.getvalue()).decode("ascii")
 
 
 class LivePreview:
@@ -157,6 +174,11 @@ class LivePreview:
         self.staging = self.path.with_suffix(".tmp")
         self.factors = np.asarray(settings["factors"], dtype=np.float32)
         self.bias = np.asarray(settings["bias"], dtype=np.float32)
+        self.interval = settings.get("interval", PREVIEW_DEFAULTS["interval"])
+        self.size = settings.get("size", PREVIEW_DEFAULTS["size"])
+        self.frames = settings.get("frames", PREVIEW_DEFAULTS["frames"])
+        self.fps = settings.get("fps", PREVIEW_DEFAULTS["fps"])
+        self.tiny_vae = settings.get("tiny_vae", False)
         self.next_frame = 0
         self.sequence = 0
         self.cuda = None
@@ -165,30 +187,38 @@ class LivePreview:
 
     def submit(self, event, progress):
         import numpy as np
-        from PIL import Image
-
         now = monotonic()
         if now < self.next_frame or (event.is_device and self.gpu_failed):
             return
-        self.next_frame = now + 1
+        self.next_frame = now + self.interval
         try:
             if event.is_device and self.cuda is None:
                 self.cuda = open_preview_cuda()
-            planes = copy_preview_latent(event, self.cuda)
+            center = event.video_t // 2
+            count = min(self.frames, event.video_t)
+            indices = [center]
+            if count > 1:
+                indices.extend(range(min(7, event.video_t)) if self.tiny_vae else
+                               np.linspace(0, event.video_t - 1, count).round().astype(int).tolist())
+            unique_indices = list(dict.fromkeys(indices))
+            planes = dict(zip(unique_indices, copy_preview_latent(event, self.cuda, unique_indices)))
         except (OSError, ValueError, RuntimeError) as error:
             self.gpu_failed = bool(event.is_device)
             self.warn(error)
             return
         try:
-            rgb = planes.transpose(1, 2, 0) @ self.factors + self.bias
-            image = Image.fromarray(np.uint8(np.clip(rgb * 127.5 + 127.5, 0, 255)))
-            scale = 256 / max(image.size)
-            image = image.resize(tuple(max(1, round(length * scale)) for length in image.size), Image.Resampling.BILINEAR)
-            encoded = BytesIO()
-            image.save(encoded, format="JPEG", quality=80)
             value, total = progress
-            self.staging.write_text(json.dumps({"sequence": self.sequence + 1, "value": value, "max": total,
-                                               "jpeg": b64encode(encoded.getvalue()).decode("ascii")}), encoding="ascii")
+            packet = {"sequence": self.sequence + 1, "value": value, "max": total,
+                      "jpeg": encode_preview([self.rgb_image(planes[center])])}
+            if self.tiny_vae:
+                latent = np.asarray([planes[index] for index in (indices[1:] or indices)], dtype="<f2")
+                packet["latent"] = {"shape": latent.shape, "data": b64encode(latent.tobytes()).decode("ascii")}
+            elif count > 1:
+                try:
+                    packet["webp"] = encode_preview([self.rgb_image(planes[index]) for index in indices[1:]], self.fps)
+                except (OSError, ValueError) as error:
+                    self.warn(error)
+            self.staging.write_text(json.dumps(packet), encoding="ascii")
             self.staging.replace(self.path)
             if self.sequence == 0:
                 source = "GPU" if event.is_device else "CPU"
@@ -196,6 +226,15 @@ class LivePreview:
             self.sequence += 1
         except (OSError, ValueError) as error:
             self.warn(error)
+
+    def rgb_image(self, planes):
+        import numpy as np
+        from PIL import Image
+
+        rgb = planes.transpose(1, 2, 0) @ self.factors + self.bias
+        image = Image.fromarray(np.uint8(np.clip(rgb * 127.5 + 127.5, 0, 255)))
+        scale = self.size / max(image.size)
+        return image.resize(tuple(max(1, round(length * scale)) for length in image.size), Image.Resampling.BILINEAR)
 
     def warn(self, error):
         if not self.warned:

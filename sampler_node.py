@@ -16,6 +16,7 @@ from .nodes import (
     ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
 from .refine_node import refine_latent
+from .latent_worker import PREVIEW_DEFAULTS, TAEH3_NAME
 from .refine_request import (
     AUDIO_SHIFT, align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
     split_latents, video_geometry,
@@ -199,6 +200,22 @@ def sampler_schema(node_id, display_name, model_type=None):
                 template=io.Autogrow.TemplatePrefix(input=io.Audio.Input("reference_audio"), prefix="audio_", min=0, max=2),
                 tooltip="Adds up to two independent reference clips on Tela v0.5.8.",
             ))
+        preview_widget = dict(optional=True, socketless=True, advanced=True)
+        inputs.extend((
+            io.Float.Input("preview_interval", display_name="Preview Refresh Interval (s)",
+                           default=PREVIEW_DEFAULTS["interval"], min=0.25, max=10.0, step=0.25, **preview_widget),
+            io.Int.Input("preview_size", display_name="Preview Long Edge",
+                         default=PREVIEW_DEFAULTS["size"], min=64, max=1024, step=8, **preview_widget),
+            io.Int.Input("preview_frames", display_name="Preview Frames",
+                         default=PREVIEW_DEFAULTS["frames"], min=1, max=16,
+                         tooltip="Use more than one frame for an animated preview.", **preview_widget),
+            io.Int.Input("preview_fps", display_name="Preview Playback FPS",
+                         default=PREVIEW_DEFAULTS["fps"], min=1, max=30, **preview_widget),
+            io.Combo.Input("preview_decoder", display_name="Preview Decoder",
+                           options=[PREVIEW_DEFAULTS["decoder"], TAEH3_NAME], default=PREVIEW_DEFAULTS["decoder"],
+                           tooltip="TAEH3 uses a CPU Tiny VAE from models/vae_approx to decode a short preview.",
+                           **preview_widget),
+        ))
         outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
 
     return io.Schema(
@@ -260,7 +277,10 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
               reference_video=None, reference_audio=None, source_audio=None, video_shift=12.0,
               text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False,
               force_single_pass=False, sigmas=None, sampler_override=None, attention_mode="default", scheduler="default",
-              audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None):
+              audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None,
+              preview_interval=PREVIEW_DEFAULTS["interval"], preview_size=PREVIEW_DEFAULTS["size"],
+              preview_frames=PREVIEW_DEFAULTS["frames"], preview_fps=PREVIEW_DEFAULTS["fps"],
+              preview_decoder=PREVIEW_DEFAULTS["decoder"]):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -329,6 +349,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images,
             vae_tileshare=vae_tileshare, force_single_pass=force_single_pass, spark=spark,
             explicit_schedule=explicit_schedule, audio_shift=audio_shift, live_preview=live_preview,
+            preview_settings={"interval": preview_interval, "size": preview_size, "frames": preview_frames,
+                              "fps": preview_fps, "decoder": preview_decoder} if live_preview else None,
             audio_refs=audio_references if len(audio_references) > 1 else (),
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)

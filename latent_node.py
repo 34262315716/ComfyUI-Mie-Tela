@@ -12,11 +12,11 @@ from comfy import model_management
 from comfy_api.latest import io
 
 from .backend import (
-    H3_FPS, LoRA, allocate_comfy_task_directory, find_executable, find_h3_library, make_comfy_progress_callback,
+    H3_FPS, LoRA, PreviewMedia, allocate_comfy_task_directory, find_executable, find_h3_library, make_comfy_progress_callback,
     prepare_vram_for_subprocess, reference_frame_indices, run_output_process, runtime_root, tela_subprocess_env,
     temporary_inputs, validate_guide_frames, validate_reference_inputs,
 )
-from .latent_worker import PIKA_KNOTS
+from .latent_worker import PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME
 from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_weight, save_reference,
@@ -88,7 +88,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
                     vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False,
-                    audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False):
+                    audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False, preview_settings=None):
     executable = find_executable()
     library = find_h3_library(executable)
     tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
@@ -128,13 +128,26 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         output = output_dir / "tela.npz"
         progress_file = output_dir / "progress.json"
         preview_file = work / "preview.json" if live_preview else None
+        preview_media = None
+        settings = {**PREVIEW_DEFAULTS, **(preview_settings or {})}
         if preview_file is not None:
             try:
                 from comfy.latent_formats import MiniMaxH3Video
 
+                tiny_path = None
+                if settings["decoder"] == TAEH3_NAME:
+                    tiny_path = folder_paths.get_full_path("vae_approx", TAEH3_NAME)
+                    if tiny_path is None:
+                        logger.warning("Tela preview could not find %s in vae_approx; using Latent2RGB.", TAEH3_NAME)
+                if tiny_path or settings["frames"] > 1:
+                    preview_media = PreviewMedia(settings, tiny_path)
+                    if preview_media.sender is None:
+                        settings["frames"] = 1
                 media["live_preview"] = {
+                    **settings,
                     "path": str(preview_file), "factors": MiniMaxH3Video.latent_rgb_factors,
                     "bias": MiniMaxH3Video.latent_rgb_factors_bias,
+                    "tiny_vae": bool(tiny_path and preview_media.sender),
                 }
             except (ImportError, AttributeError):
                 logger.warning("The MiniMax H3 color transform is unavailable. Rendering without live preview.")
@@ -173,7 +186,9 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             run_output_process(
                 [sys.executable, str(worker), str(config), str(output)],
                 output, model_management.throw_exception_if_processing_interrupted, description,
-                progress_file=progress_file, preview_file=preview_file, on_progress=make_comfy_progress_callback(),
+                progress_file=progress_file, preview_file=preview_file,
+                on_progress=make_comfy_progress_callback(settings["size"] != PREVIEW_DEFAULTS["size"]),
+                on_media=preview_media.show if preview_media else None,
                 env=tela_subprocess_env(executable, library=library), cwd=work,
             )
             with np.load(output, allow_pickle=False) as data:
@@ -185,5 +200,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                 preview_frames = torch.from_numpy(data["frames"]).float().div_(255) if preview else None
             return latent, audio, preview_frames
         finally:
+            if preview_media is not None:
+                preview_media.close()
             output.unlink(missing_ok=True)
             progress_file.unlink(missing_ok=True)

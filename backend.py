@@ -1,5 +1,6 @@
 """Build and execute an isolated Tela CLI render."""
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from base64 import b64decode
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,11 +16,12 @@ import shutil
 import signal
 import subprocess
 import sys
+from threading import Lock
 from time import sleep
 from uuid import uuid4
 
 from .install import approved_runtime_releases, load_runtime_release, managed_runtime
-from .latent_worker import SUPPORTED_H3_ABIS
+from .latent_worker import SUPPORTED_H3_ABIS, encode_preview
 
 
 logger = logging.getLogger(__name__)
@@ -97,7 +99,7 @@ def prepare_vram_for_subprocess(model_management) -> None:
     model_management.soft_empty_cache()
 
 
-def make_comfy_progress_callback():
+def make_comfy_progress_callback(ignore_preview_limit=False):
     try:
         from comfy_api.latest import ComfyAPISync
         api = ComfyAPISync()
@@ -111,6 +113,8 @@ def make_comfy_progress_callback():
         try:
             if image is None:
                 api.execution.set_progress(value, total)
+            elif ignore_preview_limit:
+                api.execution.set_progress(value, total, preview_image=image, ignore_size_limit=True)
             else:
                 api.execution.set_progress(value, total, preview_image=image)
         except Exception as error:
@@ -119,6 +123,106 @@ def make_comfy_progress_callback():
                 warned = True
 
     return report
+
+
+class PreviewMedia:
+    """Show animation or CPU-decoded TAEH3 previews on the submitting client."""
+
+    def __init__(self, settings, tiny_vae_path=None):
+        self.settings = settings
+        self.tiny_vae_path = tiny_vae_path
+        self.model = None
+        self.executor = None
+        self.pending = None
+        self.lock = Lock()
+        self.closed = False
+        self.sender = None
+        try:
+            from comfy_execution.utils import get_executing_context
+            from server import PromptServer
+
+            server = PromptServer.instance
+            context = get_executing_context()
+            if context is not None and server is not None and server.client_id:
+                client_id = server.client_id
+
+                def sender(data, mime):
+                    server.send_sync("mie_tela_live_preview", {
+                        "node_id": context.node_id, "prompt_id": context.prompt_id, "mime": mime, "data": data,
+                    }, client_id)
+
+                self.sender = sender
+        except (ImportError, AttributeError):
+            pass
+
+    def show(self, packet):
+        if self.sender is None:
+            return False
+        if "latent" in packet:
+            if self.tiny_vae_path is None:
+                self.sender(packet["jpeg"], "image/jpeg")
+                return True
+            if self.pending is None or self.pending.done():
+                if self.executor is None:
+                    self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tela-preview")
+                self.pending = self.executor.submit(self._show_tiny, packet)
+            return True
+        if "webp" in packet:
+            self.sender(packet["webp"], "image/webp")
+            return True
+        return False
+
+    def _show_tiny(self, packet):
+        try:
+            images = self._decode_tiny(packet["latent"])
+            data = encode_preview(images, self.settings["fps"])
+            mime = "image/webp" if len(images) > 1 else "image/jpeg"
+        except Exception as error:
+            logger.warning("Tela could not decode a TAEH3 preview; using Latent2RGB: %s", error)
+            self.tiny_vae_path = None
+            data, mime = packet["jpeg"], "image/jpeg"
+        with self.lock:
+            if not self.closed:
+                self.sender(data, mime)
+
+    def _decode_tiny(self, packed):
+        import numpy as np
+        from PIL import Image
+        import torch
+        from comfy.taesd.taehv import TAEHV, apply_model_with_memblocks
+        from comfy.utils import load_torch_file
+
+        if self.model is None:
+            weights = load_torch_file(str(self.tiny_vae_path), safe_load=True)
+            model = TAEHV(latent_channels=24, show_progress_bar=False)
+            model.load_state_dict(weights)
+            del model.encoder
+            self.model = model.eval()
+        latent = torch.from_numpy(np.frombuffer(b64decode(packed["data"]), dtype="<f2")
+                                  .astype(np.float32).reshape(packed["shape"]))
+        height, width = latent.shape[-2:]
+        scale = min(1, self.settings["size"] / (16 * max(height, width)))
+        with torch.inference_mode():
+            if scale < 1:
+                latent = torch.nn.functional.interpolate(latent, size=(max(1, round(height * scale)),
+                                                                       max(1, round(width * scale))),
+                                                         mode="bilinear", align_corners=False)
+            frames = apply_model_with_memblocks(self.model.decoder, latent.unsqueeze(0), False, False,
+                                                output_device=torch.device("cpu"), patch_size=self.model.patch_size,
+                                                decode=True)[0, self.model.frames_to_trim:]
+            count = min(self.settings["frames"], len(frames))
+            indices = torch.linspace(0, len(frames) - 1, count).round().long()
+            frames = (frames[indices].movedim(1, -1).clamp(0, 1) * 255).byte().numpy()
+        images = [Image.fromarray(frame) for frame in frames]
+        for image in images:
+            image.thumbnail((self.settings["size"],) * 2)
+        return images
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+        if self.executor is not None:
+            self.executor.shutdown(wait=False, cancel_futures=True)
 
 
 @dataclass(frozen=True)
@@ -441,7 +545,7 @@ def _read_progress(progress_file: Path | None, last_reported, on_progress):
     return last_reported
 
 
-def _read_live_preview(preview_file, last_sequence, current, on_progress):
+def _read_live_preview(preview_file, last_sequence, current, on_progress, on_media=None):
     if preview_file is None or on_progress is None:
         return last_sequence
     from PIL import Image
@@ -451,11 +555,12 @@ def _read_live_preview(preview_file, last_sequence, current, on_progress):
         sequence = int(payload["sequence"])
         if sequence <= last_sequence:
             return last_sequence
-        with Image.open(BytesIO(b64decode(payload["jpeg"]))) as image:
-            pair = int(payload["value"]), int(payload["max"])
-            if current and current[1] > 0:
-                pair = (max(current[0], pair[0]), current[1]) if current[1] == pair[1] else current
-            on_progress(*pair, image=image.copy())
+        pair = int(payload["value"]), int(payload["max"])
+        if current and current[1] > 0:
+            pair = (max(current[0], pair[0]), current[1]) if current[1] == pair[1] else current
+        if on_media is None or not on_media(payload):
+            with Image.open(BytesIO(b64decode(payload["jpeg"]))) as image:
+                on_progress(*pair, image=image.copy())
     except (OSError, ValueError, KeyError, TypeError):
         return last_sequence
     return sequence
@@ -463,7 +568,8 @@ def _read_live_preview(preview_file, last_sequence, current, on_progress):
 
 def run_output_process(
     command, output: Path, check_interrupted, description: str,
-    *, progress_file: Path | None = None, preview_file: Path | None = None, on_progress=None, env=None, cwd=None,
+    *, progress_file: Path | None = None, preview_file: Path | None = None, on_progress=None, on_media=None,
+    env=None, cwd=None,
 ) -> None:
     log_path = output.with_suffix(".log")
     check_interrupted()
@@ -479,7 +585,7 @@ def run_output_process(
             while process.poll() is None:
                 check_interrupted()
                 last_reported = _read_progress(progress_file, last_reported, on_progress)
-                last_sequence = _read_live_preview(preview_file, last_sequence, last_reported, on_progress)
+                last_sequence = _read_live_preview(preview_file, last_sequence, last_reported, on_progress, on_media)
                 try:
                     process.wait(timeout=0.25)
                 except subprocess.TimeoutExpired:

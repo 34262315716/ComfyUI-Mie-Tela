@@ -80,6 +80,28 @@ class TelaLatentTest(unittest.TestCase):
         planes[:] = -1
         self.assertGreater(result.min(), -1)
 
+    def test_preview_encodes_uniformly_sampled_animation_at_requested_size(self):
+        import base64
+        from io import BytesIO
+        import json
+        from PIL import Image
+
+        latent = np.zeros((24, 5, 2, 4), dtype=np.float32)
+        latent[0] = np.linspace(-1, 1, 5)[:, None, None]
+        event = latent_worker.ProgressEvent(video_t=5, video_h=2, video_w=4,
+                                            denoised=latent.ctypes.data_as(latent_worker.PCM))
+        factors = np.zeros((24, 3), dtype=np.float32)
+        factors[0, 0] = 1
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "preview.json"
+            preview = latent_worker.LivePreview(dict(path=path, factors=factors, bias=np.zeros(3),
+                                                     frames=3, size=64, fps=12))
+            preview.submit(event, (11, 62))
+            packet = json.loads(path.read_text())
+            with Image.open(BytesIO(base64.b64decode(packet["webp"]))) as image:
+                self.assertEqual(image.size, (64, 32))
+                self.assertEqual(image.n_frames, 3)
+
     def test_abi4_keeps_video_sound_and_standalone_audio_separate(self):
         video = np.zeros((5, 32, 64, 3), dtype=np.uint8)
         video_audio = np.ones((200, 2), dtype=np.float32)

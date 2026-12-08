@@ -51,7 +51,8 @@ FL2VA and Ref2VA let you choose the sampler and scheduler independently for gene
 
 ### Live preview and VRAM
 
-- **Live Preview** shows an approximate frame during `empty latent` sampling with Tela ABI 4 or 5. It is off by default.
+- **Live Preview** is off by default. Enable it in `empty latent` mode on Tela ABI 4 or 5 to show **Preview Refresh Interval** (default 1 s), **Preview Long Edge** (256 px), **Preview Frames** (1), and **Preview Decoder**. Set **Preview Frames** above 1 to play a silent animated preview and reveal **Preview Playback FPS** (12). Each update previews the current sampling window.
+- **Latent2RGB** is the default preview decoder. For a short CPU-decoded preview with the Tiny VAE, place `taeh3.safetensors` in `models/vae_approx` and select it under **Preview Decoder**. The decoder falls back to Latent2RGB when the Tiny VAE is unavailable.
 - **VRAM Budget** defaults to `auto` and offers `24gb` and `32gb`. **Custom VRAM Budget** accepts values such as `7230mb` and overrides the menu when filled in. Selected Windows jobs passed at `3gb` or `4gb`. Lower VRAM budgets can increase system RAM use. The `3gb` test on an RTX 3060 Linux instance with 24 GiB of system RAM ran out of system memory. ComfyUI's reference encoding and VAE decoding have their own memory use.
 
 **System requirements.** Windows x64 or Linux x86_64 with a CUDA-capable NVIDIA GPU and compatible driver. [Sfumato Tela project](https://github.com/sfumato-ai/tela)
@@ -140,7 +141,7 @@ Both samplers let you select registered weights under **Text Encoder**, **Video 
 
 ## Example workflows
 
-- Try live preview with a `7230mb` budget. [Tela FL2VA Preview and VRAM Budget](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
+- Try live preview with a `7230mb` budget. Set **Preview Frames** above 1 to preview motion during sampling. [Tela FL2VA Preview and VRAM Budget](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
 - Connect three audio clips and use `res_multistep` with the matching Ref2V four-step LoRA and custom SIGMAS. Select your own images and three audio files after importing. [Tela Ref2VA Three Audio References and Sampler Override](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json)
 - [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) generates and saves a video. Connect a first or last frame if needed. Select a matching model and LoRA, dimensions divisible by 32 and a frame count of `17 × n + 5`.
 - [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) runs Pika Ref2VA at 480 × 864, upsamples the latent to 704 × 1280 and refines it with FL2VA, TaoMate (strength 0.75), Euler, 3 steps and 0.2 denoise. Replace the two input images with your own. This workflow uses the H3 3D latent upscaler. The final video keeps the first-stage audio.

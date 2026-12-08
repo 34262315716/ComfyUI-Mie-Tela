@@ -68,7 +68,8 @@ class SamplerNodeTest(unittest.TestCase):
         for node in (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler):
             with self.subTest(node=node.__name__):
                 schema = node.define_schema()
-                new_ids = {"audio_shift", "custom_vram_budget", "live_preview", "additional_reference_audio"}
+                new_ids = {"audio_shift", "custom_vram_budget", "live_preview", "additional_reference_audio",
+                           "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder"}
                 old_inputs = [port for port in schema.inputs if port["id"] not in new_ids]
                 self.assertEqual(schema.inputs[:len(old_inputs)], old_inputs)
                 self.assertEqual([port["id"] for port in old_inputs[-7:-4]],
@@ -87,6 +88,9 @@ class SamplerNodeTest(unittest.TestCase):
                 self.assertEqual(defaults["audio_shift"], 3.0)
                 self.assertEqual(defaults["custom_vram_budget"], "")
                 self.assertIs(defaults["live_preview"], False)
+                self.assertEqual([defaults.get(key) for key in (
+                    "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder",
+                )], [1.0, 256, 1, 12, "Latent2RGB"])
                 method = next(port for port in schema.inputs if port["id"] == "sampler")
                 self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow"])
                 self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images"])
