@@ -6,14 +6,14 @@
 
 ## 在 ComfyUI 里生成 MiniMax H3 有声视频
 
-这是 Tela 官方运行时的 ComfyUI 包装器。Windows 和 Linux 均支持 **Tela v0.5.8（cu128）**、v0.5.1 和 v0.4.8。
+这是 Tela 官方运行时的 ComfyUI 包装器。目前 Windows 已验收的最高版本是 **Tela v0.5.16（cu128）**，Linux 是 **v0.5.8（cu128）**。已验收的旧版本可用于回退。
 
-- **FL2VA 文生和首尾帧生视频，Ref2VA 全能参考。** Tela v0.5.8 可接最多三路独立参考音频。
+- **FL2VA 文生和首尾帧生视频，Ref2VA 全能参考。** 使用 ABI 5 运行时时可接最多三路独立参考音频。
 - **加速 LoRA。** 可用 Pika 六步预设，也能串联多个 LoRA，分别设定强度。
 - **两阶段采样放大。** 从空 latent 一采，放大视频 latent 后接入 Tela 二采。
 - **灵活的显存预算。** 可选 `24gb`、`32gb` 档位，也可按 MiB 或 GiB 输入自定义 Tela 预算，例如 `7230mb`。
 - **Spark-H3 注意力优化与一采实时预览。**
-- **可选采样器、调度器和自定义 `SIGMAS`。** Tela v0.5.8 支持 `res_multistep`。
+- **可选采样器、调度器和自定义 `SIGMAS`。** 使用 ABI 5 运行时时支持 `res_multistep`。
 
 [Windows 安装](#windows-安装) · [Linux 安装](#linux-安装) · [示例工作流](#示例工作流)
 
@@ -40,13 +40,13 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 | `lcm` | 明确推荐 LCM 的加速 LoRA。 | 步数和日程按对应 LoRA 的建议设置。 |
 | `pika_6` | 对应的 Pika FL2VA 或 Ref2VA LoRA。 | 固定的 LCM 六步预设，降噪 1.0。 |
 | `piflow` | 支持 pi-H3 适配器。 | [Tela 的 pi-H3 示例](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L450-L465) |
-| `res_multistep` | 匹配的加速 LoRA，例如 LightX2V Ref2V 四步版。 | 使用 Tela v0.5.8，通过 **KSamplerSelect** 接入。 |
+| `res_multistep` | 匹配的加速 LoRA，例如 LightX2V Ref2V 四步版。 | 使用 Tela ABI 5 运行时，通过 **KSamplerSelect** 接入。 |
 
 ### 自定义调度和接线
 
 - **Scheduler** 在采样节点的高级选项里。用匹配的加速 LoRA 时，建议先用 `default`。想换日程，可选 `simple`、`karras`、`exponential` 等 ComfyUI 调度器，无需再加载一份模型。
 - **Sigmas** 可接 **Manual Sigmas（自定义 Sigmas）** 或其他兼容的 ComfyUI `SIGMAS` 输出。接线后，序列优先于 **Scheduler**、**Steps** 和 **Denoise**。序列应在 `[0, 1]` 内严格递减，并以 `0` 结束。
-- **Sampler Override** 可接设为 `euler`、`lcm` 或 `res_multistep` 的 **KSamplerSelect**。Tela v0.5.8 支持用 `res_multistep` 搭配为它训练的 LoRA。它支持单窗和 `pin` 分窗，带参考视频的长片可能自动选到 `average`。遇到冲突时可以缩短片长、在显存足够时强制单窗，或切换至 Euler 等支持该模式的采样器。pi-H3 使用的 `piflow` 直接在 Tela 节点里选。[Tela 分窗和采样器说明](https://github.com/sfumato-ai/tela/blob/v0.5.8/docs/cli.md#long-videos--context-windows)
+- **Sampler Override** 可接设为 `euler`、`lcm` 或 `res_multistep` 的 **KSamplerSelect**。使用 Tela ABI 5 运行时时，可以用 `res_multistep` 搭配为它训练的 LoRA。它支持单窗和 `pin` 分窗，带参考视频的长片可能自动选到 `average`。遇到冲突时可以缩短片长、在显存足够时强制单窗，或切换至 Euler 等支持该模式的采样器。pi-H3 使用的 `piflow` 直接在 Tela 节点里选。[Tela 分窗和采样器说明](https://github.com/sfumato-ai/tela/blob/v0.5.8/docs/cli.md#long-videos--context-windows)
 - **Audio Shift** 同时作用于一采和二采，默认值是 `3.0`。旧工作流缺少该字段时也使用 `3.0`。
 
 ### 实时预览和显存预算
@@ -60,7 +60,7 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 ## Windows 安装
 
 1. 在 **Mie V9 启动器**或 **ComfyUI Manager** 里通过 Git URL 安装 [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git)。管理器会执行插件的安装脚本。部分 Manager 设置会等到下次启动 ComfyUI 时执行。
-2. 安装器会下载并校验已验收的 Windows x64 官方包，目前为 **v0.5.8（cu128）**。运行时按版本保存在插件内的 `.runtime/`。
+2. 安装器会下载并校验已验收的 Windows x64 官方包，目前为 **v0.5.16（cu128）**。运行时按版本保存在插件内的 `.runtime/`。
 3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。节点在当前 ComfyUI 服务器上检查运行时文件，并试启动 Tela 验证 CUDA。缺少运行时时，节点会提供官方下载和安装指引。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
 
 手工安装时，把仓库克隆到 `ComfyUI/custom_nodes`，再用 ComfyUI 自带的 Python 在插件目录执行 `python install.py`。以下命令适用于标准 Windows 便携版，请在插件目录执行。
@@ -71,7 +71,7 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 
 ### 自动下载太慢或失败
 
-1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，从 [Tela v0.5.8 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8) 获取 `tela-windows-x86_64.zip`。[夸克网盘备用包](https://pan.quark.cn/s/bdd6b7526ce2) 对应 v0.4.8，可用于离线恢复旧运行时。
+1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，下载 `tela-windows-x86_64.zip`。文件名无 CUDA 后缀的归档就是 cu128 版。[Tela v0.5.16 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.16) · [夸克网盘 v0.4.8 离线恢复包](https://pan.quark.cn/s/bdd6b7526ce2)
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
@@ -93,7 +93,7 @@ Tela 从 v0.5.2 起更换了上游运行时许可，使用时请查看对应版�
 
 如果已经下载了清单内的最新归档，可以放到插件根目录并点 **Update Tela**。文件的 SHA-256 和清单匹配后即可安装。清单外的归档原样保留。手动管理也可以解压清单内的官方包，并在启动 ComfyUI 前把 `TELA_EXECUTABLE` 指向其中的可执行文件。
 
-Tela v0.5.8 已在 Windows V9 和 Linux x86_64 上通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。两边均验证了回退至 v0.5.1 和重新启用 v0.5.8。
+Tela v0.5.16 cu128 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。从 v0.5.8 升级和回退至 v0.5.8 均已验证。Linux x86_64 使用 v0.5.8 通过了相同的生成测试。
 
 **Check Runtime** 会显示实际使用的可执行文件、共享库、ABI 和 CUDA 状态。旧工作流可以继续使用原来的接线和保存值。在 ABI 4 下，原先开启 `vae_tileshare` 的工作流使用标准 INT8 解码。
 
@@ -120,7 +120,7 @@ Tela v0.5.8 已在 Windows V9 和 Linux x86_64 上通过 FL2VA、Ref2VA、两阶
 
 - **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。用 `pika_6` 时接入对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
-- **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。接 `VIDEO` 时读取帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。Tela v0.5.8 的 `empty latent` 模式下，接上第一路后可继续增加，最多三路独立参考音频。仅搭配参考图时，按接线顺序用 `<Audio 1>` 到 `<Audio 3>` 指代。保留的参考视频伴音可能占用第一个音频编号。
+- **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。接 `VIDEO` 时读取帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。使用 Tela ABI 5 运行时，从 `empty latent` 开始采样可接最多三路独立参考音频。仅搭配参考图时，按接线顺序用 `<Audio 1>` 到 `<Audio 3>` 指代。只接一路独立参考音频时，它会替代引导视频伴音。接多路时，保留的视频伴音可能占用第一个音频编号。
 - **Keep Audio**。FL2VA 和 Ref2VA 在 `empty latent` 模式下会使用这条固定音轨。使用多路独立参考来生成新音频时，请断开此插口。选用 `input latent` 时，两个采样节点都会忽略此插口。
 
 插件支持一段引导视频。使用 Tela v0.4.8 或 v0.5.1 时，插件支持一段独立参考音频。

@@ -429,6 +429,9 @@ def load_pcm(job, key):
 
 def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, sound_rate, audio_refs=()):
     if guide is not None:
+        if abi == 5 and sound is not None and not audio_refs:
+            # Keep one external clip on the original guide-audio slot across ABI 5 releases.
+            guide_sound = None
         frames, height, width = guide.shape[:3]
         if abi >= 4:
             video_type = GuideVideoV5 if abi == 5 else GuideVideo

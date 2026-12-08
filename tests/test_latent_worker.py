@@ -124,6 +124,16 @@ class TelaLatentTest(unittest.TestCase):
         self.assertTrue(inputs.guide)
         self.assertEqual((inputs.audio_samples, inputs.audio_channels, inputs.audio_rate), (200, 2, 44100))
 
+    def test_abi5_single_external_audio_still_replaces_guide_soundtrack(self):
+        video = np.zeros((5, 32, 64, 3), dtype=np.uint8)
+        guide_audio = np.ones((200, 2), dtype=np.float32)
+        external_audio = np.full((120, 1), 0.5, dtype=np.float32)
+        inputs = latent_worker.InputsV5()
+        latent_worker.populate_media(inputs, 5, video, 24, guide_audio, 44100, external_audio, 32000)
+        self.assertEqual(inputs.guide_count, 1)
+        self.assertFalse(inputs.guides[0].audio)
+        self.assertEqual((inputs.audio[0], inputs.audio_rate), (0.5, 32000))
+
     def test_73_frames_match_comfy_h3_video_latent(self):
         self.assertEqual(latent_worker.video_shape(480, 864, 73, 24 * 22 * 54 * 30), (24, 22, 54, 30))
 

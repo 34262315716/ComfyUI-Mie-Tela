@@ -6,14 +6,14 @@
 
 ## Generate MiniMax H3 video with audio in ComfyUI
 
-This plugin wraps the official Tela runtime for Windows and Linux. It supports **Tela v0.5.8 (cu128)**, v0.5.1, and v0.4.8.
+This plugin wraps the official Tela runtime for ComfyUI. The latest approved runtimes are **Tela v0.5.16 (cu128) on Windows** and **v0.5.8 (cu128) on Linux**. Earlier approved versions remain available for rollback.
 
-- **FL2VA text-to-video and first/last-frame animation, plus multimodal Ref2VA.** Use up to three standalone audio references with Tela v0.5.8.
+- **FL2VA text-to-video and first/last-frame animation, plus multimodal Ref2VA.** Use up to three standalone audio references with an ABI 5 runtime.
 - **Acceleration LoRAs.** Supports the six-step Pika preset and LoRA stacks with individual strengths.
 - **Two-stage upscaling.** Generate from an empty latent, upscale the video latent, and refine it in a second Tela pass.
 - **Flexible VRAM budgets.** Select `24gb` or `32gb`, or enter a custom Tela budget in MiB or GiB, such as `7230mb`.
 - **Spark-H3 attention and live generation previews.**
-- **Sampler, scheduler, and custom `SIGMAS` controls.** Use `res_multistep` with Tela v0.5.8.
+- **Sampler, scheduler, and custom `SIGMAS` controls.** Use `res_multistep` with an ABI 5 runtime.
 
 [Windows install](#install-on-windows) · [Linux install](#install-on-linux) · [Example workflows](#example-workflows)
 
@@ -40,13 +40,13 @@ FL2VA and Ref2VA let you choose the sampler and scheduler independently for gene
 | `lcm` | An adapter that calls for LCM. | Use the step count and sigmas recommended for the adapter. |
 | `pika_6` | The matching Pika FL2VA or Ref2VA LoRA. | Fixed LCM preset with 6 steps and 1.0 denoise. |
 | `piflow` | Supported for pi-H3 adapters. | [Tela pi-H3 example](https://github.com/sfumato-ai/tela/blob/v0.5.1/docs/cli.md#L450-L465) |
-| `res_multistep` | A matching adapter such as LightX2V Ref2V 4-step. | Select it through **KSamplerSelect** on Tela v0.5.8. |
+| `res_multistep` | A matching adapter such as LightX2V Ref2V 4-step. | Select it through **KSamplerSelect** on a Tela ABI 5 runtime. |
 
 ### Custom scheduler and connections
 
 - **Scheduler** is in the sampler’s advanced controls. Start with `default` for a matching acceleration adapter. Choose a ComfyUI scheduler such as `simple`, `karras`, or `exponential` to try another schedule without loading a second model.
 - **Sigmas** accepts **Manual Sigmas** or any compatible ComfyUI `SIGMAS` output. The input overrides **Scheduler**, **Steps**, and **Denoise**. Use a strictly decreasing sequence in `[0, 1]` that ends at `0`.
-- **Sampler Override** accepts **KSamplerSelect** set to `euler`, `lcm`, or `res_multistep`. Use `res_multistep` with Tela v0.5.8 for LoRAs trained with that sampler. It supports single-pass and `pin` windowing. A long guided render may select `average` automatically. Use a shorter clip, a single pass that fits in VRAM, or a supported sampler such as Euler. Select `piflow` directly in the Tela node for pi-H3. [Tela sampler and windowing reference](https://github.com/sfumato-ai/tela/blob/v0.5.8/docs/cli.md#long-videos--context-windows)
+- **Sampler Override** accepts **KSamplerSelect** set to `euler`, `lcm`, or `res_multistep`. Use `res_multistep` with a Tela ABI 5 runtime and a LoRA trained with that sampler. It supports single-pass and `pin` windowing. A long guided render may select `average` automatically. Use a shorter clip, a single pass that fits in VRAM, or a supported sampler such as Euler. Select `piflow` directly in the Tela node for pi-H3. [Tela sampler and windowing reference](https://github.com/sfumato-ai/tela/blob/v0.5.8/docs/cli.md#long-videos--context-windows)
 - **Audio Shift** applies to generation and latent refinement. Its default is `3.0`, including when a saved workflow has no Audio Shift input.
 
 ### Live preview and VRAM
@@ -60,7 +60,7 @@ FL2VA and Ref2VA let you choose the sampler and scheduler independently for gene
 ## Install on Windows
 
 1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
-2. The installer downloads and verifies the approved official Windows x64 package, currently **v0.5.8 (cu128)**. Installed runtimes are stored by version under `.runtime/`.
+2. The installer downloads and verifies the approved official Windows x64 package, currently **v0.5.16 (cu128)**. Installed runtimes are stored by version under `.runtime/`.
 3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the installed files and launches Tela to verify CUDA on the current ComfyUI server. If the runtime is missing, follow the download and setup instructions. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
 For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
@@ -71,7 +71,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 ### If the automatic download is slow or fails
 
-1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip` from the [Tela v0.5.8 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8). The [Quark Drive mirror](https://pan.quark.cn/s/bdd6b7526ce2) provides the older v0.4.8 package for offline recovery.
+1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip`. The unsuffixed archive is the cu128 build. [Tela v0.5.16 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.16) · [Quark Drive mirror for v0.4.8 offline recovery](https://pan.quark.cn/s/bdd6b7526ce2)
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
@@ -93,7 +93,7 @@ Click **Restore Previous Version** if a workflow stops working after an update. 
 
 If you already have the newest approved archive, place it next to `install.py` and click **Update Tela**. The installer reuses the file when its SHA-256 matches the manifest. Archives outside the manifest stay in place. To manage Tela manually, extract an approved official package and set `TELA_EXECUTABLE` to its executable before starting ComfyUI.
 
-Tela v0.5.8 has passed GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews on Windows V9 and Linux x86_64. Rollback to v0.5.1 and reactivation of v0.5.8 have been tested on both platforms.
+Tela v0.5.16 cu128 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Updating from and rolling back to v0.5.8 also passed. Tela v0.5.8 has passed the same generation checks on Linux x86_64.
 
 **Check Runtime** reports the active executable, library, ABI, and CUDA status. Saved workflows keep their connections and values. On ABI 4, workflows with `vae_tileshare` enabled use standard INT8 decode.
 
@@ -120,7 +120,7 @@ Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `
 
 - **LoRA**. Leave `lora_stack` empty for zero LoRAs. For several LoRAs, connect each **Tela Add LoRA 🐑** output to the next `stack` input and the last output to the sampler (`branch`, `fold`, or `ref` mode). For `pika_6`, connect the matching Pika FL2VA or Ref2VA adapter. This preset fixes the step count at 6 and denoise at 1.0.
 - **Images**. FL2VA uses **First Frame** and **Last Frame** for the opening and closing frames. In Ref2VA, connect **Add Reference Picture** to reveal the next socket, up to **nine** images. Connected images are numbered from `<Picture 1>` onward.
-- **Video and audio**. **Reference Video (Ref2VA)** takes one guide, referenced as `<Video 1>`. The sampler reads the frame rate from a `VIDEO` input and converts the guide to 24 fps. For VideoHelperSuite `IMAGE` batches, set **force_rate** to 24 when loading footage at another frame rate. **Reference Audio (Ref2VA)** requires a picture or guide video. With Tela v0.5.8 in `empty latent` mode, connect the first clip to reveal sockets for up to three standalone references. With images alone, they map to `<Audio 1>` through `<Audio 3>` in socket order. A retained video soundtrack can take the first audio number.
+- **Video and audio**. **Reference Video (Ref2VA)** takes one guide, referenced as `<Video 1>`. The sampler reads the frame rate from a `VIDEO` input and converts the guide to 24 fps. For VideoHelperSuite `IMAGE` batches, set **force_rate** to 24 when loading footage at another frame rate. **Reference Audio (Ref2VA)** requires a picture or guide video. With a Tela ABI 5 runtime in `empty latent` mode, connect the first clip to reveal sockets for up to three standalone references. With images alone, they map to `<Audio 1>` through `<Audio 3>` in socket order. One external clip replaces the guide video's soundtrack. With multiple external clips, a retained guide soundtrack can take the first audio number.
 - **Keep Audio**. In `empty latent` mode, both FL2VA and Ref2VA use this socket for a fixed soundtrack. Disconnect it to generate audio from multiple standalone references. In `input latent` mode, both samplers ignore this socket.
 
 The plugin accepts one guide video. Tela v0.4.8 and v0.5.1 support one standalone reference clip through the plugin.

@@ -85,9 +85,10 @@ class RuntimeInstallTest(unittest.TestCase):
         with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"):
             release = install.load_runtime_release(pathlib.Path(install.__file__).parent)
         self.assertEqual((release["version"], release["abi"], release["name"]),
-                         ("v0.5.8", 5, "tela-windows-x86_64.zip"))
-        self.assertEqual([(item["version"], item["abi"], item["name"]) for item in release["older"]],
-                         [("v0.5.1", 4, "tela-windows-x86_64.zip"), ("v0.4.8", 2, "tela-windows-x86_64.zip")])
+                         ("v0.5.16", 5, "tela-windows-x86_64.zip"))
+        self.assertEqual([(item["version"], item["abi"]) for item in release["older"]],
+                         [("v0.5.8", 5), ("v0.5.1", 4), ("v0.4.8", 2)])
+        self.assertTrue(all(item["name"] == release["name"] for item in release["older"]))
 
     def test_linux_uses_its_approved_archives(self):
         with patch.object(sys, "platform", "linux"), patch("platform.machine", return_value="x86_64"):
