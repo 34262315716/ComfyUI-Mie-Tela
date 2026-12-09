@@ -165,6 +165,7 @@ Tela v0.5.18 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 - **LoRA**。`lora_stack` 留空就加载 0 个 LoRA。需要多个时，依次将 **Tela Add LoRA 🐑** 的输出接到下一个的 `stack`，最后接入采样器（支持 `branch`、`fold`、`ref` 模式）。用 `pika_6` 时接入对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
 - **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。接 `VIDEO` 时读取帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。使用 Tela ABI 5 运行时，从 `empty latent` 开始采样可接最多三路独立参考音频。仅搭配参考图时，按接线顺序用 `<Audio 1>` 到 `<Audio 3>` 指代。只接一路独立参考音频时，它会替代引导视频伴音。接多路时，保留的视频伴音可能占用第一个音频编号。
+- **Ref2VA 锁定首尾帧**。Ref2VA 采样节点和 **Tela Ref2VA References** 可选接 **First Frame (Ref2VA)** 和 **Last Frame (Ref2VA)**，在保留参考图的同时锁定首帧、尾帧。`empty latent` 模式下，Tela 不能把首尾帧和参考图一起使用，插件会把首尾帧作为钉在对应帧上的参考图，参考图则用 `tela refmod` 做成人物包传入（按图片内容缓存在 `$TELA_MODELS/refmods` 或 `~/.tela/models/refmods`，需要 `minimax_h3_video_vae_fp16.safetensors`）；高级选项 **Persona Pack** 可填已有 refmod 的名称或路径。提示词里 `<Picture 1>`、`<Picture 2>` 依次是锁定的首帧和尾帧。`input latent` 模式下，参考图照常编码，首尾帧以引导帧方式锁定。二采要保留口型时，请从一采的 **AV Latent** 放大，让一采音轨随潜空间进入二采。
 - **Keep Audio**。FL2VA 和 Ref2VA 在 `empty latent` 模式下会使用这条固定音轨。使用多路独立参考来生成新音频时，请断开此插口。选用 `input latent` 时，两个采样节点都会忽略此插口。
 
 插件支持一段引导视频。使用 Tela v0.4.8 或 v0.5.1 时，插件支持一段独立参考音频。

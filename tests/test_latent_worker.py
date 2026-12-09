@@ -197,6 +197,16 @@ class TelaLatentTest(unittest.TestCase):
                 selected = latent_worker.generation_options(dict(job, spark=mode), abi)
                 self.assertEqual(selected, [*default, f"spark={mode}"])
 
+    def test_pinned_references_and_persona_packs_follow_the_loras(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", vram_budget="auto", sampler="euler", knots="1,0", loras=["lora:1:fold"])
+        default = latent_worker.generation_options(job, 5)
+        locked = latent_worker.generation_options(dict(job, pins=[0, 157], refmods=["F:/packs/hero.safetensors"]), 5)
+        self.assertEqual(locked, [*default, "pins=0,157", "refmod=F:/packs/hero.safetensors"])
+        self.assertEqual(latent_worker.generation_options(dict(job, pins=[], refmods=[]), 5), default)
+        self.assertEqual(latent_worker.encode_native_option("refmod=F:/packs/hero.safetensors"),
+                         "refmod=F:/packs/hero.safetensors".encode("mbcs" if os.name == "nt" else "utf-8"))
+
     def test_explicit_schedule_omits_steps_that_override_knots_in_tela(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
                    tokenizer="tokenizer", vram_budget="auto", sampler="piflow", knots="1,0.8,0.4,0", loras=[])

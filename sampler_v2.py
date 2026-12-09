@@ -7,7 +7,7 @@ from .nodes import TelaLoRAStack, TelaRuntimeNode, ref2va_inputs
 from .refine_request import AUDIO_SHIFT
 from .sampler_node import (
     ATTENTION_MODES, BASE_VRAM_BUDGETS, additional_reference_audio_input,
-    model_weight_inputs, sample_h3, sampler_output_ports,
+    model_weight_inputs, persona_pack_input, ref2va_frame_inputs, sample_h3, sampler_output_ports,
 )
 
 TelaModel = io.Custom("MIE_TELA_MODEL")
@@ -147,12 +147,15 @@ class TelaRef2VAReferences(io.ComfyNode):
         return io.Schema(
             node_id="MieTelaRef2VAReferences", display_name="Tela Ref2VA References 🐑", category=CATEGORY,
             inputs=[*ref2va_inputs(accept_image_batches=True), additional_reference_audio_input(),
-                    io.Audio.Input("source_audio", optional=True, display_name="Keep Audio")],
+                    io.Audio.Input("source_audio", optional=True, display_name="Keep Audio"),
+                    *ref2va_frame_inputs(), persona_pack_input()],
             outputs=[Ref2VAReferences.Output("references")],
         )
 
     @classmethod
-    def execute(cls, **references):
+    def execute(cls, lock_first_frame=None, lock_last_frame=None, **references):
+        if lock_first_frame is not None or lock_last_frame is not None:
+            references["frame_locks"] = (lock_first_frame, lock_last_frame)
         return io.NodeOutput(references)
 
 

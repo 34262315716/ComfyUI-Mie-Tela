@@ -369,12 +369,15 @@ def generation_options(job, abi=2):
         if job.get(key):
             options.append(f"{key.replace('_', '-')}={job[key]}")
     options.extend(f"lora={spec}" for spec in job["loras"])
+    if job.get("pins"):
+        options.append("pins=" + ",".join(str(frame) for frame in job["pins"]))
+    options.extend(f"refmod={path}" for path in job.get("refmods") or ())
     return options
 
 
 WINDOWS_PATH_OPTIONS = {
     "checkpoint", "text-encoder", "video-vae", "video-vae-decode", "audio-vae",
-    "tokenizer", "first-frame", "last-frame", "lora",
+    "tokenizer", "first-frame", "last-frame", "lora", "refmod",
 }
 
 
