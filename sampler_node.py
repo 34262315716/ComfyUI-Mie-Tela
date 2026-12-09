@@ -134,10 +134,46 @@ def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, soun
     return conditions, clip
 
 
+def model_weight_inputs(*, show_model_types=False):
+    vae_options = [SELECT_VAE, *folder_paths.get_filename_list("vae")]
+    return [
+        io.Combo.Input("checkpoint", options=checkpoint_names(),
+                       display_name="Main Model (FL2VA / Ref2VA)" if show_model_types else "Model",
+                       tooltip="Select a MiniMax H3 DiT from diffusion_models. Match the checkpoint type to the sampler: "
+                               "FL2VA for text or first/last frames, Ref2VA for multimodal references."),
+        io.Combo.Input("text_encoder", options=[SELECT_ENCODER, *folder_paths.get_filename_list("text_encoders")],
+                       default=SELECT_ENCODER,
+                       display_name="Text Encoder (Qwen3-VL 32B)" if show_model_types else "Text Encoder",
+                       tooltip="Select the MiniMax H3 Qwen3-VL 32B text encoder from text_encoders for prompt encoding."),
+        io.Combo.Input("video_vae", options=vae_options, default=SELECT_VAE,
+                       display_name="Video VAE (H3)" if show_model_types else "Video VAE",
+                       tooltip="Select the MiniMax H3 video VAE from vae for visual reference encoding and frame decoding."),
+        io.Combo.Input("audio_vae", options=vae_options, default=SELECT_VAE,
+                       display_name="Audio VAE (H3)" if show_model_types else "Audio VAE",
+                       tooltip="Select the MiniMax H3 audio VAE from vae for audio encoding and decoding."),
+    ]
+
+
+def additional_reference_audio_input():
+    return io.Autogrow.Input(
+        "additional_reference_audio", optional=True,
+        template=io.Autogrow.TemplatePrefix(input=io.Audio.Input("reference_audio"), prefix="audio_", min=0, max=2),
+        tooltip="Adds up to two independent reference clips on Tela v0.5.8.",
+    )
+
+
+def sampler_output_ports(*, include_images):
+    outputs = [io.Latent.Output("video_latent"), io.Audio.Output("audio")]
+    if include_images:
+        outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
+        outputs.append(io.Latent.Output("av_latent", display_name="AV Latent",
+                                        tooltip="Joint video and audio latent for refining the picture with fixed audio."))
+    return outputs
+
+
 def sampler_schema(node_id, display_name, model_type=None):
     from comfy import samplers
 
-    model = io.Combo.Input("checkpoint", options=checkpoint_names(), display_name="Model" if model_type else None)
     start = io.Combo.Input("start_from", options=["empty latent", "input latent"])
     prompt = io.String.Input("prompt", multiline=True)
     sampling = [
@@ -150,17 +186,11 @@ def sampler_schema(node_id, display_name, model_type=None):
                        default="auto", optional=model_type is not None),
     ]
     if model_type is None:
+        model = io.Combo.Input("checkpoint", options=checkpoint_names(), display_name=None)
         controls = [start, io.Combo.Input("model_type", options=["Ref2VA", "FL2VA"]), model, prompt, *sampling]
     else:
-        vae_options = [SELECT_VAE, *folder_paths.get_filename_list("vae")]
         controls = [
-            model,
-            io.Combo.Input("text_encoder", options=[SELECT_ENCODER, *folder_paths.get_filename_list("text_encoders")],
-                           default=SELECT_ENCODER, display_name="Text Encoder"),
-            io.Combo.Input("video_vae", options=vae_options, default=SELECT_VAE, display_name="Video VAE",
-                           tooltip="Select the video VAE for reference conditioning and decoding image frames."),
-            io.Combo.Input("audio_vae", options=vae_options, default=SELECT_VAE, display_name="Audio VAE",
-                           tooltip="Select the H3 audio VAE for reference encoding and audio output."),
+            *model_weight_inputs(),
             start,
             *sampling,
             io.Float.Input("video_shift", default=12.0, min=1.0, max=24.0, step=0.1,
@@ -186,7 +216,6 @@ def sampler_schema(node_id, display_name, model_type=None):
         io.Audio.Input("source_audio", optional=True, display_name="Keep Audio",
                        tooltip="Use this soundtrack with empty latent. Ignored with input latent."),
     ]
-    outputs = [io.Latent.Output("video_latent"), io.Audio.Output("audio")]
     if model_type is not None:
         inputs.append(io.Boolean.Input(
             "vae_tileshare", display_name="INT8 TileShare", default=False,
@@ -219,11 +248,7 @@ def sampler_schema(node_id, display_name, model_type=None):
                              tooltip="Show sampling previews when starting from an empty latent on Tela ABI 4 or 5."),
         ))
         if model_type == "Ref2VA":
-            inputs.append(io.Autogrow.Input(
-                "additional_reference_audio", optional=True,
-                template=io.Autogrow.TemplatePrefix(input=io.Audio.Input("reference_audio"), prefix="audio_", min=0, max=2),
-                tooltip="Adds up to two independent reference clips on Tela v0.5.8.",
-            ))
+            inputs.append(additional_reference_audio_input())
         preview_widget = dict(optional=True, socketless=True, advanced=True)
         inputs.extend((
             io.Float.Input("preview_interval", display_name="Preview Refresh Interval (s)",
@@ -240,9 +265,6 @@ def sampler_schema(node_id, display_name, model_type=None):
                            tooltip="TAEH3 uses a CPU Tiny VAE from models/vae_approx to decode a short preview.",
                            **preview_widget),
         ))
-        outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
-        outputs.append(io.Latent.Output("av_latent", display_name="AV Latent",
-                                        tooltip="Joint video and audio latent for refining the picture with fixed audio."))
 
     return io.Schema(
         node_id=node_id,
@@ -251,7 +273,7 @@ def sampler_schema(node_id, display_name, model_type=None):
         is_deprecated=model_type is None,
         description="Use an empty H3 latent to generate or a populated H3 latent to refine. Connect an optional stack of independently weighted Tela LoRAs.",
         inputs=inputs,
-        outputs=outputs,
+        outputs=sampler_output_ports(include_images=model_type is not None),
     )
 
 
@@ -306,7 +328,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
               audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None,
               preview_interval=PREVIEW_DEFAULTS["interval"], preview_size=PREVIEW_DEFAULTS["size"],
               preview_frames=PREVIEW_DEFAULTS["frames"], preview_fps=PREVIEW_DEFAULTS["fps"],
-              preview_decoder=PREVIEW_DEFAULTS["decoder"]):
+              preview_decoder=PREVIEW_DEFAULTS["decoder"], window_settings=None, strict_runtime_options=False):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -380,6 +402,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             preview_settings={"interval": preview_interval, "size": preview_size, "frames": preview_frames,
                               "fps": preview_fps, "decoder": preview_decoder} if live_preview else None,
             audio_refs=audio_references if len(audio_references) > 1 else (),
+            window_settings=window_settings, strict_runtime_options=strict_runtime_options,
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images,
                                audio_vae=audio_vae, vae_cache=vae_cache)

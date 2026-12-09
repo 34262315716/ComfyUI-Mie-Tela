@@ -26,6 +26,7 @@ SAMPLER_MODEL_FIELDS = {
 TELA_MODEL_FIELDS = {
     "MieTelaFL2VASampler": SAMPLER_MODEL_FIELDS,
     "MieTelaRef2VASampler": SAMPLER_MODEL_FIELDS,
+    "MieTelaH3Models": SAMPLER_MODEL_FIELDS,
     "MieTelaH3Sampler": SAMPLER_MODEL_FIELDS,
     "MieTelaPikaLatent": SAMPLER_MODEL_FIELDS,
     "MieTelaRefineLatent": {"checkpoint": "diffusion_models", "lora": "loras"},

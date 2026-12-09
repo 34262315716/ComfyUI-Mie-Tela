@@ -18,6 +18,7 @@ PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 SUPPORTED_H3_ABIS = (2, 4, 5)
 PREVIEW_DEFAULTS = {"interval": 1.0, "size": 256, "frames": 1, "fps": 12, "decoder": "Latent2RGB"}
 TAEH3_NAME = "taeh3.safetensors"
+UPGRADE_TELA_HINT = "Open Tela Check Runtime and click Update Tela to install an approved runtime."
 
 
 class Picture(c.Structure):
@@ -317,9 +318,28 @@ def pika_options(job, abi=2):
     return generation_options(dict(job, sampler="lcm", knots=PIKA_KNOTS, loras=loras), abi)
 
 
+def generation_window_options(job, abi):
+    if job.get("force_single_pass"):
+        return [f"window-frames={job['frames']}"]
+    settings = job.get("window_settings") or {}
+    blend = settings.get("window_blend", "auto")
+    if abi < 4 and blend not in ("auto", "pin", "average"):
+        raise ValueError(f"Warmup and custom carry frames require Tela v0.5.1 or newer. {UPGRADE_TELA_HINT}")
+    defaults = {"window_frames": 0, "window_overlap": 0, "window_blend": "auto", "window_rope": "local"}
+    return [f"{key.replace('_', '-')}={settings[key]}" for key, default in defaults.items()
+            if settings.get(key, default) != default]
+
+
 def generation_options(job, abi=2):
     if job["sampler"] == "res_multistep" and abi < 5:
-        raise ValueError("res_multistep requires Tela v0.5.8 (H3 ABI 5). Use Euler or LCM with this runtime.")
+        raise ValueError(f"res_multistep requires Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
+    if job.get("strict_runtime_options"):
+        if job.get("live_preview") and abi < 4:
+            raise ValueError(f"Live Preview requires Tela v0.5.1 (H3 ABI 4) or newer. {UPGRADE_TELA_HINT}")
+        if job.get("vae_tileshare") and abi != 2:
+            raise ValueError("INT8 TileShare requires Tela v0.4.8 (H3 ABI 2). Turn off INT8 TileShare, "
+                             "or use Restore Previous Version in Tela Check Runtime if v0.4.8 is installed "
+                             "as the previous runtime.")
     knots = job["knots"]
     options = [
         f"checkpoint={job['checkpoint']}", f"text-encoder={job['text_encoder']}",
@@ -342,8 +362,7 @@ def generation_options(job, abi=2):
             options.insert(0, "quant=vae-video-dec=int8")
             print(f"[tela:perf:warn] VAE TileShare is unavailable in ABI {abi}. Using the standard INT8 decoder.",
                   file=sys.stderr, flush=True)
-    if job.get("force_single_pass"):
-        options.append(f"window-frames={job['frames']}")
+    options.extend(generation_window_options(job, abi))
     if job.get("spark") is not None:
         options.append(f"spark={job['spark']}")
     for key in ("first_frame", "last_frame"):
@@ -457,7 +476,7 @@ def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, soun
         inputs.audio_rate = sound_rate
     if audio_refs:
         if abi != 5:
-            raise ValueError("Multiple independent references require Tela v0.5.8 (H3 ABI 5).")
+            raise ValueError(f"Multiple standalone reference audios require Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
         inputs.audio_refs = (AudioRef * len(audio_refs))(*(
             AudioRef(audio.ctypes.data_as(PCM), audio.shape[0], rate, audio.shape[1])
             for audio, rate in audio_refs
@@ -470,6 +489,8 @@ def render(job, output):
     from PIL import Image
 
     sampling = "single-pass" if job.get("force_single_pass") else "auto"
+    if sampling == "auto" and (job.get("window_settings") or {}).get("window_frames"):
+        sampling = "manual-window"
     print(f"render_settings sampling={sampling} frames={job['frames']} "
           f"size={job['width']}x{job['height']} budget={job['vram_budget']}", file=sys.stderr, flush=True)
     path = Path(job["library"]).resolve()

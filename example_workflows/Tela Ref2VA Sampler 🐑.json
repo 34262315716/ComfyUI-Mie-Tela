@@ -8,12 +8,12 @@
       "id": 1,
       "type": "LoadImage",
       "pos": [
-        60,
-        140
+        415,
+        405
       ],
       "size": [
-        270,
-        102
+        300,
+        310
       ],
       "flags": {},
       "order": 0,
@@ -90,12 +90,12 @@
       "id": 2,
       "type": "LoadImage",
       "pos": [
-        60,
-        480
+        415,
+        776
       ],
       "size": [
-        270,
-        102
+        300,
+        310
       ],
       "flags": {},
       "order": 1,
@@ -172,12 +172,12 @@
       "id": 3,
       "type": "LoadVideo",
       "pos": [
-        390,
-        155
+        65,
+        405
       ],
       "size": [
-        270,
-        82
+        315,
+        330
       ],
       "flags": {},
       "order": 2,
@@ -238,12 +238,12 @@
       "id": 4,
       "type": "LoadAudio",
       "pos": [
-        390,
-        510
+        65,
+        801
       ],
       "size": [
-        270,
-        136
+        315,
+        148
       ],
       "flags": {},
       "order": 3,
@@ -321,12 +321,12 @@
       "id": 5,
       "type": "MieTelaAddLoRA",
       "pos": [
-        120,
-        845
+        65,
+        113
       ],
       "size": [
-        270,
-        106
+        240,
+        115
       ],
       "flags": {},
       "order": 4,
@@ -438,12 +438,12 @@
       "id": 6,
       "type": "MieTelaAddLoRA",
       "pos": [
-        440,
-        845
+        337,
+        113
       ],
       "size": [
-        270,
-        106
+        276,
+        115
       ],
       "flags": {},
       "order": 7,
@@ -555,8 +555,8 @@
       "id": 7,
       "type": "MieTelaRef2VASampler",
       "pos": [
-        1180,
-        175
+        815,
+        405
       ],
       "size": [
         490,
@@ -948,12 +948,12 @@
       "id": 12,
       "type": "CreateVideo",
       "pos": [
-        1760,
-        175
+        1380,
+        405
       ],
       "size": [
-        280,
-        177
+        295,
+        185
       ],
       "flags": {},
       "order": 10,
@@ -1118,12 +1118,12 @@
       "id": 8,
       "type": "SaveVideo",
       "pos": [
-        2110,
-        175
+        1380,
+        667
       ],
       "size": [
-        300,
-        106
+        295,
+        115
       ],
       "flags": {},
       "order": 11,
@@ -1250,12 +1250,12 @@
       "id": 9,
       "type": "EmptyMiniMaxH3LatentAV",
       "pos": [
-        850,
-        170
+        655,
+        113
       ],
       "size": [
-        270,
-        110
+        260,
+        112
       ],
       "flags": {},
       "order": 5,
@@ -1352,12 +1352,12 @@
       "id": 13,
       "type": "Note",
       "pos": [
-        60,
-        635
+        975,
+        113
       ],
       "size": [
-        650,
-        125
+        680,
+        135
       ],
       "flags": {},
       "order": 0,
@@ -1456,38 +1456,50 @@
   "groups": [
     {
       "id": 1,
-      "title": "Ref2VA media",
+      "title": "Latent & LoRA Stack",
       "bounding": [
-        35,
-        80,
-        710,
-        640
+        40,
+        42,
+        894,
+        252
       ],
-      "color": "#51736b",
+      "color": "#586574",
       "flags": {}
     },
     {
       "id": 2,
-      "title": "Ordered LoRA stack",
+      "title": "Reference Media",
       "bounding": [
-        50,
-        770,
-        710,
-        250
+        40,
+        334,
+        700,
+        905
       ],
-      "color": "#706486",
+      "color": "#52677f",
       "flags": {}
     },
     {
       "id": 3,
-      "title": "Ref2VA sampling and export",
+      "title": "Ref2VA Sampling",
       "bounding": [
-        820,
-        95,
-        1860,
-        650
+        790,
+        334,
+        540,
+        905
       ],
-      "color": "#52768c",
+      "color": "#4e6e60",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "Save Video",
+      "bounding": [
+        1355,
+        334,
+        345,
+        470
+      ],
+      "color": "#52677f",
       "flags": {}
     }
   ],
@@ -1495,13 +1507,192 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.8,
+      "scale": 0.65,
       "offset": [
-        15,
-        5
+        86,
+        33
       ]
     },
-    "reroutes": null
+    "reroutes": [
+      {
+        "id": 1,
+        "parentId": null,
+        "pos": [
+          925,
+          138
+        ],
+        "linkIds": [
+          2
+        ],
+        "floating": null
+      },
+      {
+        "id": 2,
+        "parentId": 1,
+        "pos": [
+          925,
+          315
+        ],
+        "linkIds": [
+          2
+        ],
+        "floating": null
+      },
+      {
+        "id": 3,
+        "parentId": 2,
+        "pos": [
+          775,
+          315
+        ],
+        "linkIds": [
+          2
+        ],
+        "floating": null
+      },
+      {
+        "id": 4,
+        "parentId": null,
+        "pos": [
+          1689,
+          428
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 5,
+        "parentId": 4,
+        "pos": [
+          1689,
+          639
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 6,
+        "parentId": 5,
+        "pos": [
+          1366,
+          639
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 7,
+        "parentId": null,
+        "pos": [
+          627,
+          145
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      },
+      {
+        "id": 8,
+        "parentId": 7,
+        "pos": [
+          627,
+          261
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      },
+      {
+        "id": 9,
+        "parentId": 8,
+        "pos": [
+          760,
+          285
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      },
+      {
+        "id": 10,
+        "parentId": null,
+        "pos": [
+          393,
+          369
+        ],
+        "linkIds": [
+          4
+        ],
+        "floating": null
+      },
+      {
+        "id": 11,
+        "parentId": 10,
+        "pos": [
+          760,
+          369
+        ],
+        "linkIds": [
+          4
+        ],
+        "floating": null
+      },
+      {
+        "id": 12,
+        "parentId": null,
+        "pos": [
+          393,
+          1112
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 13,
+        "parentId": 12,
+        "pos": [
+          761,
+          1112
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      }
+    ],
+    "linkExtensions": [
+      {
+        "id": 2,
+        "parentId": 3
+      },
+      {
+        "id": 8,
+        "parentId": 6
+      },
+      {
+        "id": 3,
+        "parentId": 9
+      },
+      {
+        "id": 4,
+        "parentId": 11
+      },
+      {
+        "id": 5,
+        "parentId": 13
+      }
+    ]
   },
   "version": 0.4
 }

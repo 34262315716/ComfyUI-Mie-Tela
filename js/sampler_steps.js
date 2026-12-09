@@ -2,9 +2,10 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const SAMPLERS = new Set(["MieTelaFL2VASampler", "MieTelaRef2VASampler"]);
+const V2_SAMPLERS = new Set(["MieTelaFL2VASamplerV2", "MieTelaRef2VASamplerV2"]);
 const TELA_WEIGHT_NODES = new Set([
     ...SAMPLERS, "MieTelaH3Sampler", "MieTelaPikaLatent", "MieTelaRefineLatent",
-    "MieTelaRender", "MieTelaAddLoRA",
+    "MieTelaRender", "MieTelaAddLoRA", "MieTelaH3Models",
 ]);
 const TELA_WEIGHTS = new Set(["checkpoint", "text_encoder", "video_vae", "audio_vae", "lora"]);
 const PREVIEW_CONTROLS = ["preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder"];
@@ -47,7 +48,8 @@ app.registerExtension({
         });
         api.addEventListener("mie_tela_live_preview", ({ detail }) => {
             const node = previewNode(detail.node_id);
-            if (!SAMPLERS.has(node?.type) || !node.widgets?.find(w => w.name === "live_preview")?.value) return;
+            if (!V2_SAMPLERS.has(node?.type) &&
+                (!SAMPLERS.has(node?.type) || !node.widgets?.find(w => w.name === "live_preview")?.value)) return;
             if (detail.mime !== "image/webp" && detail.mime !== "image/jpeg") return;
             let panel = previewPanels.get(node);
             if (!panel) {
@@ -110,7 +112,8 @@ app.registerExtension({
         }
     },
     beforeRegisterNodeDef(nodeType, nodeData) {
-        if (!SAMPLERS.has(nodeData.name)) return;
+        if (!SAMPLERS.has(nodeData.name) && !V2_SAMPLERS.has(nodeData.name) &&
+            nodeData.name !== "MieTelaPreviewSettings") return;
 
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function (...args) {
@@ -126,11 +129,10 @@ app.registerExtension({
             const sampler = this.widgets?.find((widget) => widget.name === "sampler");
             const steps = this.widgets?.find((widget) => widget.name === "steps");
             const denoise = this.widgets?.find((widget) => widget.name === "denoise");
-            if (!sampler || !steps) return result;
-
-            const livePreview = this.widgets.find((widget) => widget.name === "live_preview");
-            const previewFrames = this.widgets.find((widget) => widget.name === "preview_frames");
+            const livePreview = this.widgets?.find((widget) => widget.name === "live_preview");
+            const previewFrames = this.widgets?.find((widget) => widget.name === "preview_frames");
             const syncPreview = () => {
+                if (!livePreview) return;
                 const enabled = Boolean(livePreview?.value);
                 const animated = Number(previewFrames?.value) > 1;
                 for (const widget of this.widgets) {
@@ -157,6 +159,7 @@ app.registerExtension({
             }
 
             const syncSteps = () => {
+                if (!sampler || !steps) return;
                 const fixed = sampler.value === "pika_6";
                 if (fixed) {
                     steps.value = 6;
@@ -167,12 +170,14 @@ app.registerExtension({
                 this.setDirtyCanvas?.(true, true);
             };
 
-            const onSamplerChange = sampler.callback;
-            sampler.callback = function (...values) {
-                const callbackResult = onSamplerChange?.apply(this, values);
-                syncSteps();
-                return callbackResult;
-            };
+            if (sampler && steps) {
+                const onSamplerChange = sampler.callback;
+                sampler.callback = function (...values) {
+                    const callbackResult = onSamplerChange?.apply(this, values);
+                    syncSteps();
+                    return callbackResult;
+                };
+            }
 
             const onConfigure = this.onConfigure;
             this.onConfigure = function (...config) {

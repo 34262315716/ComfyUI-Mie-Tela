@@ -23,6 +23,52 @@ refine_node = load_plugin_module("refine_node")
 
 
 class SamplerNodeTest(unittest.TestCase):
+    def test_v2_sampler_owns_sampling_controls_and_forwards_chained_settings(self):
+        v2 = load_plugin_module("sampler_v2")
+        schema = v2.TelaFL2VASamplerV2.define_schema()
+        self.assertEqual([port["id"] for port in schema.inputs], [
+            "model", "prompt", "samples", "references", "options", "start_from", "seed", "steps", "sampler",
+            "scheduler", "denoise", "video_shift", "audio_shift", "sigmas", "sampler_override",
+        ])
+        self.assertTrue(schema.inputs[1]["force_input"])
+        model = v2.TelaH3Models.execute("ckpt", "encoder", "video", "audio").args[0]
+        settings = v2.TelaRuntimeSettings.execute(vram_budget="8gb").args[0]
+        windows = v2.TelaWindowSettings.execute(window_frames=124, window_overlap=22, window_blend="warmup",
+                                                warmup_steps=4, carry_frames=5, options=settings).args[0]
+        with patch.object(v2, "sample_h3") as sample:
+            v2.TelaFL2VASamplerV2.execute(model, "hello", "latent", {"last_frame": "image"}, windows,
+                                         seed=123, steps=4, denoise=0.4)
+            inputs = sample.call_args.kwargs
+        self.assertEqual((inputs["checkpoint"], inputs["seed"], inputs["last_frame"]), ("ckpt", 123, "image"))
+        self.assertEqual((inputs["steps"], inputs["denoise"], inputs["vram_budget"]), (4, 0.4, "8gb"))
+        self.assertEqual(inputs["window_settings"], {"window_frames": 124, "window_overlap": 22,
+                                                     "window_blend": "warmup:4:5", "window_rope": "local"})
+        self.assertNotIn("window_settings", settings)
+
+    def test_v2_without_options_uses_existing_defaults(self):
+        v2 = load_plugin_module("sampler_v2")
+        with patch.object(v2, "sample_h3") as sample:
+            v2.TelaRef2VASamplerV2.execute({}, "hello", "latent")
+        calls = sample.call_args.kwargs
+        self.assertEqual(calls["model_type"], "Ref2VA")
+        self.assertTrue(calls["strict_runtime_options"])
+        self.assertEqual((calls["start_from"], calls["sampler"], calls["steps"], calls["denoise"], calls["seed"]),
+                         ("empty latent", "euler", 6, 1.0, 66))
+        self.assertNotIn("window_settings", calls)
+
+    def test_v2_default_options_chain_keeps_automatic_runtime_and_preview_off(self):
+        v2 = load_plugin_module("sampler_v2")
+        runtime = v2.TelaRuntimeSettings.execute(vram_budget="auto", attention_mode="default", vae_tileshare=False).args[0]
+        windows = v2.TelaWindowSettings.execute(options=runtime).args[0]
+        preview = v2.TelaPreviewSettings.execute(options=windows).args[0]
+        self.assertEqual(preview["vram_budget"], "auto")
+        self.assertEqual(preview["attention_mode"], "default")
+        self.assertFalse(preview["force_single_pass"])
+        self.assertEqual(preview["window_settings"], dict(window_frames=0, window_overlap=0,
+                                                         window_blend="auto", window_rope="local"))
+        self.assertFalse(preview["live_preview"])
+        self.assertTrue(v2.TelaPreviewSettings.execute(live_preview=True, options=windows).args[0]["live_preview"])
+
     def test_runtime_update_changes_cache_keys_without_changing_workflow_inputs(self):
         classes = (sampler_node.TelaFL2VASampler, sampler_node.TelaRef2VASampler, sampler_node.TelaH3Sampler,
                    nodes.TelaRender, latent_node.TelaPikaLatent, refine_node.TelaRefineLatent)

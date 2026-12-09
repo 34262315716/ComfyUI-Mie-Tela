@@ -14,6 +14,7 @@ from .backend import (
     LoRA, allocate_comfy_task_directory, find_executable, manual_runtime_identity, prepare_vram_for_subprocess, run_output_process,
     tela_subprocess_env,
 )
+from .latent_worker import UPGRADE_TELA_HINT
 from .nodes import MISSING_CHECKPOINT, TelaRuntimeNode, checkpoint_names, lora_names
 from .refine_request import AUDIO_SHIFT, VIDEO_SHIFT, build_request, simple_refine_sigmas, split_latents
 
@@ -66,7 +67,7 @@ def refine_latent(video, audio, positive, checkpoint, loras, sampler, sigmas, se
         stat = executable.stat()
         _, abi = manual_runtime_identity(executable, stat.st_mtime_ns, stat.st_size)
         if abi < 5:
-            raise ValueError("res_multistep requires Tela v0.5.8 (H3 ABI 5). Use Euler or LCM with this runtime.")
+            raise ValueError(f"res_multistep requires Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
     checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
     work = allocate_comfy_task_directory("mie-tela-refine-")
     request_path = work / "request.safetensors"

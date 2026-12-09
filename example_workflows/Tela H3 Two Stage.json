@@ -8,12 +8,12 @@
       "id": 1,
       "type": "LoadImage",
       "pos": [
-        70,
-        130
+        65,
+        588
       ],
       "size": [
-        270,
-        102
+        295,
+        270
       ],
       "flags": {},
       "order": 0,
@@ -90,12 +90,12 @@
       "id": 2,
       "type": "LoadImage",
       "pos": [
-        70,
-        320
+        65,
+        934
       ],
       "size": [
-        270,
-        102
+        295,
+        270
       ],
       "flags": {},
       "order": 1,
@@ -172,12 +172,12 @@
       "id": 3,
       "type": "PrimitiveStringMultiline",
       "pos": [
-        70,
-        510
+        65,
+        307
       ],
       "size": [
-        390,
-        320
+        305,
+        222
       ],
       "flags": {},
       "order": 2,
@@ -236,12 +236,12 @@
       "id": 4,
       "type": "MieTelaRef2VASampler",
       "pos": [
-        880,
-        120
+        670,
+        477
       ],
       "size": [
-        480,
-        568
+        450,
+        590
       ],
       "flags": {},
       "order": 8,
@@ -639,12 +639,12 @@
       "id": 5,
       "type": "EmptyMiniMaxH3LatentAV",
       "pos": [
-        520,
-        120
+        452,
+        327
       ],
       "size": [
-        270,
-        110
+        195,
+        116
       ],
       "flags": {},
       "order": 3,
@@ -741,11 +741,11 @@
       "id": 6,
       "type": "MieTelaAddLoRA",
       "pos": [
-        520,
-        280
+        452,
+        508
       ],
       "size": [
-        310,
+        195,
         115
       ],
       "flags": {},
@@ -858,11 +858,11 @@
       "id": 7,
       "type": "MieTelaAddLoRA",
       "pos": [
-        520,
-        1000
+        1544,
+        396
       ],
       "size": [
-        310,
+        227,
         115
       ],
       "flags": {},
@@ -975,12 +975,12 @@
       "id": 8,
       "type": "LatentUpscaleModelLoader",
       "pos": [
-        520,
-        675
+        1170,
+        383
       ],
       "size": [
-        400,
-        62
+        320,
+        70
       ],
       "flags": {},
       "order": 6,
@@ -1039,12 +1039,12 @@
       "id": 9,
       "type": "MiniMaxH3LatentUpscaleWithModel",
       "pos": [
-        990,
-        675
+        1170,
+        610
       ],
       "size": [
         320,
-        110
+        116
       ],
       "flags": {},
       "order": 9,
@@ -1152,12 +1152,12 @@
       "id": 19,
       "type": "MieTelaFL2VASampler",
       "pos": [
-        880,
-        1000
+        1795,
+        477
       ],
       "size": [
-        480,
-        544
+        450,
+        565
       ],
       "flags": {},
       "order": 11,
@@ -1490,12 +1490,12 @@
       "id": 21,
       "type": "CreateVideo",
       "pos": [
-        1460,
-        1010
+        2315,
+        800
       ],
       "size": [
-        270,
-        174
+        295,
+        185
       ],
       "flags": {},
       "order": 15,
@@ -1660,12 +1660,12 @@
       "id": 22,
       "type": "SaveVideo",
       "pos": [
-        1800,
-        1010
+        2315,
+        1062
       ],
       "size": [
-        300,
-        106
+        295,
+        115
       ],
       "flags": {},
       "order": 16,
@@ -1792,12 +1792,12 @@
       "id": 23,
       "type": "CreateVideo",
       "pos": [
-        1460,
-        120
+        2315,
+        319
       ],
       "size": [
-        270,
-        174
+        295,
+        185
       ],
       "flags": {},
       "order": 12,
@@ -1962,12 +1962,12 @@
       "id": 24,
       "type": "SaveVideo",
       "pos": [
-        1800,
-        120
+        2315,
+        567
       ],
       "size": [
-        300,
-        106
+        295,
+        115
       ],
       "flags": {},
       "order": 14,
@@ -2094,12 +2094,12 @@
       "id": 26,
       "type": "Note",
       "pos": [
-        70,
-        -90
+        65,
+        102
       ],
       "size": [
-        650,
-        125
+        710,
+        92
       ],
       "flags": {},
       "order": 0,
@@ -2238,50 +2238,74 @@
   "groups": [
     {
       "id": 1,
-      "title": "参考图与一采提示词",
+      "title": "Prompt & References",
       "bounding": [
         40,
-        65,
-        455,
-        795
+        240,
+        355,
+        1065
       ],
-      "color": "#476789",
+      "color": "#52677f",
       "flags": {}
     },
     {
       "id": 2,
-      "title": "1 一采 · 空 LATENT / Ref2VA / Pika 6 步",
+      "title": "1 · Ref2VA Generation",
       "bounding": [
-        495,
-        65,
-        1790,
-        530
+        425,
+        240,
+        709,
+        1065
       ],
-      "color": "#547657",
+      "color": "#4e6e60",
       "flags": {}
     },
     {
       "id": 3,
-      "title": "二采准备 · H3 LATENT 放大",
+      "title": "Upscale AV Latent",
       "bounding": [
-        495,
-        620,
-        870,
-        240
+        1153,
+        240,
+        356,
+        535
       ],
-      "color": "#716479",
+      "color": "#645e7b",
       "flags": {}
     },
     {
       "id": 4,
-      "title": "2 二采 · 已有 LATENT / FL2VA / TaoMate 3 步",
+      "title": "2 · FL2VA Refinement",
       "bounding": [
-        495,
-        940,
-        1790,
-        560
+        1519,
+        240,
+        751,
+        1065
       ],
-      "color": "#856c44",
+      "color": "#7d674d",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "Save Stage 1",
+      "bounding": [
+        2290,
+        240,
+        345,
+        475
+      ],
+      "color": "#52677f",
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "Save Refined Video",
+      "bounding": [
+        2290,
+        724,
+        345,
+        490
+      ],
+      "color": "#52677f",
       "flags": {}
     }
   ],
@@ -2289,13 +2313,356 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.75,
+      "scale": 0.6,
       "offset": [
-        15,
-        5
+        86,
+        33
       ]
     },
-    "reroutes": null
+    "reroutes": [
+      {
+        "id": 1,
+        "parentId": null,
+        "pos": [
+          408,
+          465
+        ],
+        "linkIds": [
+          1
+        ],
+        "floating": null
+      },
+      {
+        "id": 2,
+        "parentId": 1,
+        "pos": [
+          645,
+          465
+        ],
+        "linkIds": [
+          1
+        ],
+        "floating": null
+      },
+      {
+        "id": 3,
+        "parentId": null,
+        "pos": [
+          404,
+          692
+        ],
+        "linkIds": [
+          4
+        ],
+        "floating": null
+      },
+      {
+        "id": 4,
+        "parentId": 3,
+        "pos": [
+          652,
+          692
+        ],
+        "linkIds": [
+          4
+        ],
+        "floating": null
+      },
+      {
+        "id": 5,
+        "parentId": null,
+        "pos": [
+          406,
+          928
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 6,
+        "parentId": 5,
+        "pos": [
+          651,
+          928
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 7,
+        "parentId": null,
+        "pos": [
+          1502,
+          407
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 8,
+        "parentId": 7,
+        "pos": [
+          1502,
+          533
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 9,
+        "parentId": 8,
+        "pos": [
+          1157,
+          533
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 10,
+        "parentId": null,
+        "pos": [
+          1520,
+          645
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 11,
+        "parentId": 10,
+        "pos": [
+          1778,
+          645
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 12,
+        "parentId": null,
+        "pos": [
+          2624,
+          823
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 13,
+        "parentId": 12,
+        "pos": [
+          2624,
+          1034
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 14,
+        "parentId": 13,
+        "pos": [
+          2301,
+          1034
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 15,
+        "parentId": null,
+        "pos": [
+          2624,
+          342
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      },
+      {
+        "id": 16,
+        "parentId": 15,
+        "pos": [
+          2624,
+          537
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      },
+      {
+        "id": 17,
+        "parentId": 16,
+        "pos": [
+          2301,
+          537
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      },
+      {
+        "id": 18,
+        "parentId": null,
+        "pos": [
+          1132,
+          511
+        ],
+        "linkIds": [
+          22
+        ],
+        "floating": null
+      },
+      {
+        "id": 19,
+        "parentId": 18,
+        "pos": [
+          1132,
+          1148
+        ],
+        "linkIds": [
+          22
+        ],
+        "floating": null
+      },
+      {
+        "id": 20,
+        "parentId": 19,
+        "pos": [
+          2279,
+          1148
+        ],
+        "linkIds": [
+          22
+        ],
+        "floating": null
+      },
+      {
+        "id": 21,
+        "parentId": 20,
+        "pos": [
+          2279,
+          853
+        ],
+        "linkIds": [
+          22
+        ],
+        "floating": null
+      },
+      {
+        "id": 22,
+        "parentId": null,
+        "pos": [
+          1132,
+          298
+        ],
+        "linkIds": [
+          23
+        ],
+        "floating": null
+      },
+      {
+        "id": 23,
+        "parentId": 22,
+        "pos": [
+          2280,
+          298
+        ],
+        "linkIds": [
+          23
+        ],
+        "floating": null
+      },
+      {
+        "id": 24,
+        "parentId": null,
+        "pos": [
+          1136,
+          270
+        ],
+        "linkIds": [
+          24
+        ],
+        "floating": null
+      },
+      {
+        "id": 25,
+        "parentId": 24,
+        "pos": [
+          2277,
+          270
+        ],
+        "linkIds": [
+          24
+        ],
+        "floating": null
+      }
+    ],
+    "linkExtensions": [
+      {
+        "id": 1,
+        "parentId": 2
+      },
+      {
+        "id": 4,
+        "parentId": 4
+      },
+      {
+        "id": 5,
+        "parentId": 6
+      },
+      {
+        "id": 6,
+        "parentId": 9
+      },
+      {
+        "id": 8,
+        "parentId": 11
+      },
+      {
+        "id": 15,
+        "parentId": 14
+      },
+      {
+        "id": 18,
+        "parentId": 17
+      },
+      {
+        "id": 22,
+        "parentId": 21
+      },
+      {
+        "id": 23,
+        "parentId": 23
+      },
+      {
+        "id": 24,
+        "parentId": 25
+      }
+    ]
   },
   "version": 0.4
 }

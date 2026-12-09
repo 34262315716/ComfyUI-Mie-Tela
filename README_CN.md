@@ -2,20 +2,60 @@
 
 <img align="right" src="assets/icon.png" alt="ComfyUI-Mie-Tela 图标" width="96">
 
+[Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.5.18 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
+
+**功能快照** · 2026-12-09
+
 [English](README.md) | [简体中文](README_CN.md)
 
-## 在 ComfyUI 里生成 MiniMax H3 有声视频
+## 插件实现了什么
 
-这是 Tela 官方运行时的 ComfyUI 包装器。目前 Windows 已验收的最高版本是 **Tela v0.5.18（cu128 或 cu134）**，Linux 是 **v0.5.8（cu128）**。已验收的旧版本可用于回退。
+把 Tela 官方运行时接入 ComfyUI，用于生成 MiniMax H3 有声视频。目前 Windows 已验收的最高版本是 **Tela v0.5.18（cu128 或 cu134）**，Linux 是 **v0.5.8（cu128）**。已验收的旧版本可用于回退。 [已验收的运行时清单](runtime_release.json)
 
-- **FL2VA 文生和首尾帧生视频，Ref2VA 全能参考。** 使用 ABI 5 运行时时可接最多三路独立参考音频。
-- **加速 LoRA。** 可用 Pika 六步预设，也能串联多个 LoRA，分别设定强度。
-- **Windows 和 Linux 均支持 AV Latent 两阶段放大。** 放大一采画面的同时，把一采音频带入二采。
-- **灵活的显存预算。** 可选 `24gb`、`32gb` 档位，也可按 MiB 或 GiB 输入自定义 Tela 预算，例如 `7230mb`。
-- **Spark-H3 注意力优化与一采实时预览。**
-- **可选采样器、调度器和自定义 `SIGMAS`。** 使用 ABI 5 运行时时支持 `res_multistep`。
+### 功能与版本支持
+
+<!-- 更新运行时验收范围或采样功能时，同步更新两份 README 的快照日期和能力表。 -->
+
+| 插件功能 | 适用流程 | Tela 运行时要求 |
+| --- | --- | --- |
+| **FL2VA 文生视频和首尾帧生视频，Ref2VA 全能参考** | 一采。Ref2VA 可接参考图、一路参考视频或图片序列，以及一路独立参考音频。 | 所有已验收版本 |
+| **两至三路独立参考音频** | Ref2VA 一采。断开 Keep Audio 后，Tela 可以根据多段参考生成音轨。 | v0.5.8 或更新的已验收版本（ABI 5） |
+| **加速 LoRA 与 AV Latent 二阶段放大** | 支持 Pika 六步和多 LoRA 独立调权重。放大一采视频 latent，同时把一采音频带入二采。 | 所有已验收版本 |
+| **采样器、调度器与自定义 `SIGMAS`** | V2 可直接选 `euler`、`lcm`、`piflow` 或 `pika_6` 预设。`res_multistep` 通过 `KSamplerSelect` 接入，多窗运行时选 `pin`。 | `res_multistep` 需要 v0.5.8 或更新的已验收版本（ABI 5） |
+| **显存预算与 Spark-H3 注意力优化** | 用于一采和二采。显存预算默认 `auto`，V2 可选档位，也可输入 `7230mb` 等自定义值。 | 所有已验收版本 |
+| **分窗设置与强制单窗** | 用于一采。V2 可设窗口长度、重叠、混合模式、RoPE、Warm-up 和 Carry。 | Warm-up 和自定义 Carry 需要 v0.5.1 或更新的已验收版本（ABI 4 或 5） |
+| **实时预览** | 用于一采。V2 可设刷新间隔、长边、帧数、播放帧率和预览解码器。 | v0.5.1 或更新的已验收版本（ABI 4 或 5） |
+| **INT8 TileShare** | 用于一采的 Tela 原生视频解码。 | 仅 v0.4.8（ABI 2） |
+
+V2 的选项始终可见。所选功能需要更新的运行时，执行采样时会提示所需版本。打开 **Tela Check Runtime 🐑**，点击 **Update Tela** 即可安装已验收的升级版本。当前运行时不支持 TileShare 时，可以关闭它。如果上一版是已安装的 v0.4.8，也可以通过运行时检查节点回退。
 
 [Windows 安装](#windows-安装) · [Linux 安装](#linux-安装) · [示例工作流](#示例工作流)
+
+## V2 采样节点和设置
+
+**Tela FL2VA Sampler V2** 和 **Tela Ref2VA Sampler V2** 把采样起点、种子、步数、采样器、调度器和降噪留在采样节点上。音视频 Shift 在高级设置里，自定义 **SIGMAS** 和 **KSamplerSelect** 可以直接接入。
+
+[![V2 两阶段工作流，包含一采设置链、Ref2VA 一采、AV Latent 放大、FL2VA 二采和视频保存](assets/tela-h3-two-stage-v2.png)](assets/tela-h3-two-stage-v2.png)
+
+图中先用 **Pika Ref2VA** 一采，再放大 **AV Latent**，最后用 **TaoMate FL2VA** 从 `input latent` 开始二采。**Create Video** 将二采画面和一采音轨合成视频。导入后可替换成自己的参考图。 [打开 V2 两阶段示例](example_workflows/Tela%20H3%20Two%20Stage%20V2.json)
+
+### V1 与 V2 的区别
+
+| | 原版采样节点（V1） | V2 采样节点 |
+| --- | --- | --- |
+| **模型与参考素材** | 在采样节点选择模型文件，参考素材直接接入。 | 接入 **Tela H3 Models**，按需再接 **Tela FL2VA References** 或 **Tela Ref2VA References**。 |
+| **运行设置** | 显存预算、注意力模式、强制单窗和预览都在采样节点里。 | 通过 **Options** 接入可复用的运行、分窗和预览设置。**Tela Window Settings** 还能调整窗口长度、重叠帧数和混合模式。 |
+| **工作流怎么选** | 已保存的 V1 工作流可以继续使用原来的节点和连线。 | 新建工作流时，如果要复用模型、素材或设置，可以从 V2 示例开始。 |
+
+在 **Tela H3 Models** 里选择与采样节点匹配的 **主模型（FL2VA / Ref2VA）**、**文本编码器（Qwen3-VL 32B）**、处理画面帧的 **视频 VAE（H3）** 和处理音轨的 **音频 VAE（H3）**，按需接入 LoRA 链。采样节点接入 H3 latent 和字符串提示词。
+
+截图中，一采按 **Runtime → Window → Preview → Options** 串联。可以按需接入其中任意几组设置。**Options** 留空时沿用默认值。
+
+| 设置节点 | 参数 |
+| --- | --- |
+| **Tela Runtime Settings** | 显存预算、自定义预算、注意力模式和 INT8 TileShare。 |
+| **Tela Window Settings** | 一采的窗口长度、重叠帧数、混合模式、RoPE、预热步数、继承帧数和强制单窗。长度和重叠量填 `0` 时由 Tela 决定。`warmup` 和自定义继承帧数需要 Tela v0.5.1 或更新版本。`res_multistep` 分窗时请选择 `pin`。 |
+| **Tela Preview Settings** | 默认关闭。开启一采预览后可设置间隔、尺寸、动画和解码器。 |
 
 ## 两阶段采样的注意力对比
 
@@ -116,7 +156,7 @@ Tela v0.5.18 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 
 请分别选择模型、**Text Encoder**、**Video VAE** 和 **Audio VAE**。使用 `input latent` 时，Video VAE 需要能被 ComfyUI 加载。显存预算默认是 `auto`。
 
-**INT8 TileShare** 是 Tela 在 `empty latent` 模式下的高级视频 VAE 解码选项，默认关闭。开启后会改变相邻图块的处理方式，画面中可能出现块间接缝。
+**INT8 TileShare** 可在 Tela v0.4.8（ABI 2）的 `empty latent` 模式下开启，默认关闭。开启后会改变相邻图块的处理方式，画面中可能出现块间接缝。使用 ABI 4 或 5 时，V2 会在提交采样时提示当前运行时不支持这个选项。原采样节点在这种情况下走标准 INT8 解码。
 
 **Force Single Pass（强制不分段）** 默认关闭。在 `empty latent` 模式下开启后，Tela 会沿用所选显存预算，在一个窗口内采样整段视频。如果遇到显存不足，可以提高预算、降低分辨率或帧数，或者关闭此选项恢复自动分窗。控制台会显示分窗原因、窗口配置和逐窗提示词编码情况。
 
@@ -145,12 +185,15 @@ FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VA
 
 ## 示例工作流
 
-- 用 `7230mb` 自定义预算体验采样实时预览。把 **Preview Frames** 设为大于 1，即可在采样时预览动作。 [Tela FL2VA 预览和显存预算](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
-- 接入三段参考音频，并用匹配的 Ref2V 四步 LoRA、`res_multistep` 和自定义 SIGMAS 采样。导入后选择自己的参考图和三段音频。[Tela Ref2VA 三路音频和采样器覆盖](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json)
-- [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) 生成并保存视频，可按需连接首帧或尾帧。选好模型和 LoRA，宽高取 32 的倍数，帧数取 `17 × n + 5`。
-- [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) 先用 Pika Ref2VA 以 480 × 864 一采，再把 latent 放大到 704 × 1280，用 FL2VA、TaoMate（强度 0.75）、Euler 3 步和降噪 0.2 二采。导入后换成你自己的两张参考图。示例还需要 H3 3D latent 放大模型。成片沿用一采音轨。
+| 示例用途 | V1 | V2 |
+| --- | --- | --- |
+| **FL2VA 生成。** 输入提示词生成并保存视频，可按需接入首帧或尾帧。 | [V1 工作流](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) | [V2 工作流](example_workflows/Tela%20FL2VA%20Sampler%20V2%20%F0%9F%90%91.json) |
+| **FL2VA 实时预览和显存预算。** 自定义预算为 `7230mb`，把 **Preview Frames** 设为大于 1 可预览动作。 | [V1 工作流](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json) | [V2 工作流](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget%20V2.json) |
+| **Ref2VA 全能参考。** 串联两个 LoRA，接入双图、引导视频，并通过 **Keep Audio** 保留独立音轨。 | [V1 工作流](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) | [V2 工作流](example_workflows/Tela%20Ref2VA%20Sampler%20V2%20%F0%9F%90%91.json) |
+| **Ref2VA 三路参考音频。** 使用 `res_multistep`、自定义 SIGMAS 和匹配的 Ref2V 四步 LoRA。 | [V1 工作流](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json) | [V2 工作流](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override%20V2.json) |
+| **H3 两阶段放大。** Pika Ref2VA 一采，用 H3 3D 放大模型放大 AV Latent，再用 TaoMate FL2VA 二采。成片保留一采音轨。 | [V1 工作流](example_workflows/Tela%20H3%20Two%20Stage.json) | [V2 工作流](example_workflows/Tela%20H3%20Two%20Stage%20V2.json) |
 
-- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) 演示两个 LoRA 串联、双图、引导视频和通过 **Keep Audio** 保留的独立音轨。导入后换成自己的四份输入素材。
+导入后请按本机环境选择模型文件和参考素材。修改输出规格时，宽高取 32 的倍数，帧数取 `17 × n + 5`。
 
 ### 两阶段接线
 

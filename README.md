@@ -2,20 +2,60 @@
 
 <img align="right" src="assets/icon.png" alt="ComfyUI-Mie-Tela icon" width="96">
 
+[Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.5.18 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
+
+**Feature snapshot** · 2026-12-09
+
 [English](README.md) | [简体中文](README_CN.md)
 
-## Generate MiniMax H3 video with audio in ComfyUI
+## What this plugin implements
 
-This plugin wraps the official Tela runtime for ComfyUI. The latest approved runtimes are **Tela v0.5.18 on Windows** (cu128 or cu134) and **v0.5.8 (cu128) on Linux**. Earlier approved versions remain available for rollback.
+Generate MiniMax H3 video with audio in ComfyUI using the official Tela runtime. The latest approved runtimes are **Tela v0.5.18 on Windows** (cu128 or cu134) and **v0.5.8 on Linux** (cu128). Earlier approved versions remain available for rollback. [Approved runtime builds](runtime_release.json)
 
-- **FL2VA text-to-video and first/last-frame animation, plus multimodal Ref2VA.** Use up to three standalone audio references with an ABI 5 runtime.
-- **Acceleration LoRAs.** Supports the six-step Pika preset and LoRA stacks with individual strengths.
-- **Two-stage upscaling with AV Latent on Windows and Linux.** Upscale the first-pass video latent while carrying its audio into refinement.
-- **Flexible VRAM budgets.** Select `24gb` or `32gb`, or enter a custom Tela budget in MiB or GiB, such as `7230mb`.
-- **Spark-H3 attention and live generation previews.**
-- **Sampler, scheduler, and custom `SIGMAS` controls.** Use `res_multistep` with an ABI 5 runtime.
+### Capability matrix
+
+<!-- Update the snapshot date and capability table in both README files when runtime approvals or sampler support change. -->
+
+| Plugin capability | Where it applies | Tela runtime requirement |
+| --- | --- | --- |
+| **FL2VA text-to-video and first/last-frame animation, Ref2VA multimodal references** | First pass. Ref2VA accepts reference images, one reference video or image sequence, and one standalone audio track with all approved runtimes. | All approved runtimes |
+| **Two or three standalone audio references** | First-pass Ref2VA. Disconnect Keep Audio to generate sound from multiple reference tracks. | v0.5.8 or newer approved runtime (ABI 5) |
+| **Acceleration LoRAs and AV Latent upscaling** | Stack LoRAs with individual strengths. Generate with the six-step Pika preset, or pass the first-stage audio alongside the upscaled video latent into refinement. | All approved runtimes |
+| **Sampler, scheduler, and custom `SIGMAS`** | Select `euler`, `lcm`, `piflow`, or the `pika_6` preset on V2. Connect `KSamplerSelect` for `res_multistep`. With multiple windows, use `pin` for this sampler. | `res_multistep` requires v0.5.8 or newer approved runtime (ABI 5) |
+| **VRAM budget and Spark-H3 attention** | First pass and refinement. The default VRAM budget is `auto`. V2 accepts presets and custom values such as `7230mb`. | All approved runtimes |
+| **Window settings and Force Single Pass** | First pass. V2 exposes length, overlap, blend, RoPE, warm-up and carry. | Warm-up and custom carry require v0.5.1 or newer approved runtime (ABI 4 or 5) |
+| **Live Preview** | First pass. V2 exposes refresh interval, long edge, frame count, playback FPS and preview decoder. | v0.5.1 or newer approved runtime (ABI 4 or 5) |
+| **INT8 TileShare** | First-pass native video decoding. | v0.4.8 only (ABI 2) |
+
+V2 keeps options available regardless of the active Tela version. If a selected feature requires a newer runtime, the sampler reports the requirement when it runs. Open **Tela Check Runtime 🐑** and click **Update Tela** to install an approved upgrade. If TileShare is unavailable, turn it off or restore v0.4.8 if it is the installed previous runtime.
 
 [Windows install](#install-on-windows) · [Linux install](#install-on-linux) · [Example workflows](#example-workflows)
+
+## V2 samplers and settings
+
+Set the start mode, seed, steps, sampler, scheduler and denoise on **Tela FL2VA Sampler V2** or **Tela Ref2VA Sampler V2**. Video and audio shifts are advanced controls. Connect custom **SIGMAS** or **KSamplerSelect** directly to the sampler.
+
+[![V2 workflow with chained settings, Ref2VA generation, AV Latent upscaling, FL2VA refinement and video saving](assets/tela-h3-two-stage-v2.png)](assets/tela-h3-two-stage-v2.png)
+
+The example generates with **Pika Ref2VA**, upscales the **AV Latent**, and refines the picture with **TaoMate FL2VA** using `input latent`. **Create Video** combines the refined frames with the first-pass audio. Replace the example reference image with your own. [Open the V2 two-stage workflow](example_workflows/Tela%20H3%20Two%20Stage%20V2.json)
+
+### V1 and V2 at a glance
+
+| | Original samplers (V1) | V2 samplers |
+| --- | --- | --- |
+| **Models and references** | Choose model files on the sampler and connect reference media directly. | Connect **Tela H3 Models** and, when needed, the matching **Tela FL2VA References** or **Tela Ref2VA References** node. |
+| **Runtime settings** | VRAM, attention, Force Single Pass and preview controls are on the sampler. | Connect reusable **Runtime**, **Window** and **Preview** settings through **Options**. **Window Settings** also exposes window length, overlap and blending. |
+| **Saved workflows** | Existing V1 workflows continue to use their saved nodes and connections. | Use the V2 example as a starting point for new workflows with reusable settings. |
+
+In **Tela H3 Models**, choose the **Main Model (FL2VA / Ref2VA)** that matches the connected sampler, the **Text Encoder (Qwen3-VL 32B)**, the **Video VAE (H3)** for frames and the **Audio VAE (H3)** for sound. Connect a LoRA stack if needed. The sampler takes a string prompt and an H3 latent.
+
+The screenshot shows **Runtime → Window → Preview → Options** on the first pass. You can connect any combination of these settings. Leave **Options** disconnected to use the defaults.
+
+| Settings node | Controls |
+| --- | --- |
+| **Tela Runtime Settings** | VRAM budget, custom budget, attention and INT8 TileShare. |
+| **Tela Window Settings** | First-pass window length, overlap, blend, RoPE, warm-up, carry and Force Single Pass. Length and overlap `0` let Tela choose. `warmup` and custom carry require Tela v0.5.1 or newer. Use `pin` with `res_multistep` when generating across multiple windows. |
+| **Tela Preview Settings** | Enable the first-pass preview to reveal its refresh interval, size, animation and decoder controls. Defaults to off. |
 
 ## Attention in two-stage workflows
 
@@ -116,7 +156,7 @@ Both samplers support `empty latent` for generation and `input latent` for refin
 
 Select a model, a **Text Encoder**, a **Video VAE**, and an **Audio VAE**. For `input latent`, select a Video VAE that ComfyUI can load. The default VRAM budget is `auto`.
 
-**INT8 TileShare** is an advanced option for Tela's video VAE decoder in `empty latent` mode. It defaults to off. Enabling it changes how Tela processes neighboring tiles and may make tile boundaries visible.
+**INT8 TileShare** is available in `empty latent` mode on Tela v0.4.8 (ABI 2). It defaults to off. Enabling it changes how Tela processes neighboring tiles and may make tile boundaries visible. With an ABI 4 or 5 runtime, V2 reports the unsupported selection at sampling time. The original samplers use the standard INT8 decoder in this case.
 
 **Force Single Pass** defaults to off. Enable it in `empty latent` mode to sample the entire clip in one window at the selected VRAM budget. If the render runs out of VRAM, raise the budget, reduce the resolution or frame count, or turn this option off to allow automatic windowing. The console logs report when Tela switches to windows and whether it used separate prompts.
 
@@ -145,12 +185,15 @@ Both samplers let you select registered weights under **Text Encoder**, **Video 
 
 ## Example workflows
 
-- Try live preview with a `7230mb` budget. Set **Preview Frames** above 1 to preview motion during sampling. [Tela FL2VA Preview and VRAM Budget](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json)
-- Connect three audio clips and use `res_multistep` with the matching Ref2V four-step LoRA and custom SIGMAS. Select your own images and three audio files after importing. [Tela Ref2VA Three Audio References and Sampler Override](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json)
-- [Tela FL2VA Sampler 🐑](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) generates and saves a video. Connect a first or last frame if needed. Select a matching model and LoRA, dimensions divisible by 32 and a frame count of `17 × n + 5`.
-- [Tela H3 Two Stage](example_workflows/Tela%20H3%20Two%20Stage.json) runs Pika Ref2VA at 480 × 864, upsamples the latent to 704 × 1280 and refines it with FL2VA, TaoMate (strength 0.75), Euler, 3 steps and 0.2 denoise. Replace the two input images with your own. This workflow uses the H3 3D latent upscaler. The final video keeps the first-stage audio.
+| Workflow | V1 | V2 |
+| --- | --- | --- |
+| **FL2VA generation.** Generate and save a clip from text. Connect a first or last frame if needed. | [V1 workflow](example_workflows/Tela%20FL2VA%20Sampler%20%F0%9F%90%91.json) | [V2 workflow](example_workflows/Tela%20FL2VA%20Sampler%20V2%20%F0%9F%90%91.json) |
+| **FL2VA live preview and VRAM budget.** Try the `7230mb` custom budget. Set **Preview Frames** above 1 for an animated preview. | [V1 workflow](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget.json) | [V2 workflow](example_workflows/Tela%20FL2VA%20Preview%20and%20VRAM%20Budget%20V2.json) |
+| **Ref2VA multimodal references.** Stack two LoRAs and connect two images, a guide video and a soundtrack through **Keep Audio**. | [V1 workflow](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) | [V2 workflow](example_workflows/Tela%20Ref2VA%20Sampler%20V2%20%F0%9F%90%91.json) |
+| **Ref2VA with three audio references.** Use `res_multistep`, custom SIGMAS and the matching Ref2V four-step LoRA. | [V1 workflow](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json) | [V2 workflow](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override%20V2.json) |
+| **H3 two-stage upscaling.** Run Pika Ref2VA, upscale the AV Latent with the H3 3D upscaler and refine with TaoMate FL2VA. The final video keeps the first-pass audio. | [V1 workflow](example_workflows/Tela%20H3%20Two%20Stage.json) | [V2 workflow](example_workflows/Tela%20H3%20Two%20Stage%20V2.json) |
 
-- [Tela Ref2VA Sampler 🐑](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) shows a two-LoRA stack, two images, a guide video and a standalone soundtrack connected through **Keep Audio**. Replace the example input files after importing it.
+After importing, select the model files and reference media available on your machine. For a new video size, use dimensions divisible by 32 and a frame count of `17 × n + 5`.
 
 ### Two-stage wiring
 

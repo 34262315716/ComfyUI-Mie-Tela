@@ -8,11 +8,11 @@
       "id": 1,
       "type": "MieTelaFL2VASampler",
       "pos": [
-        430,
-        120
+        425,
+        145
       ],
       "size": [
-        480,
+        475,
         444
       ],
       "flags": {},
@@ -341,12 +341,12 @@
       "id": 6,
       "type": "CreateVideo",
       "pos": [
-        1040,
-        120
+        975,
+        145
       ],
       "size": [
-        270,
-        174
+        295,
+        185
       ],
       "flags": {},
       "order": 5,
@@ -511,12 +511,12 @@
       "id": 2,
       "type": "SaveVideo",
       "pos": [
-        1380,
-        120
+        975,
+        407
       ],
       "size": [
-        325,
-        106
+        295,
+        115
       ],
       "flags": {},
       "order": 6,
@@ -643,12 +643,12 @@
       "id": 3,
       "type": "EmptyMiniMaxH3LatentAV",
       "pos": [
-        70,
-        120
+        65,
+        145
       ],
       "size": [
-        275,
-        110
+        290,
+        118
       ],
       "flags": {},
       "order": 0,
@@ -745,11 +745,11 @@
       "id": 7,
       "type": "MieTelaAddLoRA",
       "pos": [
-        70,
-        295
+        65,
+        315
       ],
       "size": [
-        310,
+        290,
         115
       ],
       "flags": {},
@@ -902,18 +902,98 @@
     ]
   ],
   "floatingLinks": null,
-  "groups": [],
+  "groups": [
+    {
+      "id": 1,
+      "title": "H3 Inputs",
+      "bounding": [
+        40,
+        72,
+        340,
+        430
+      ],
+      "color": "#52677f",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "FL2VA Sampling",
+      "bounding": [
+        400,
+        72,
+        525,
+        770
+      ],
+      "color": "#4e6e60",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "Save Video",
+      "bounding": [
+        950,
+        72,
+        345,
+        492
+      ],
+      "color": "#52677f",
+      "flags": {}
+    }
+  ],
   "definitions": null,
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.5333333333333333,
+      "scale": 0.85,
       "offset": [
-        240,
-        385
+        86,
+        33
       ]
     },
-    "reroutes": null
+    "reroutes": [
+      {
+        "id": 1,
+        "parentId": null,
+        "pos": [
+          1284,
+          168
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      },
+      {
+        "id": 2,
+        "parentId": 1,
+        "pos": [
+          1284,
+          379
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      },
+      {
+        "id": 3,
+        "parentId": 2,
+        "pos": [
+          961,
+          379
+        ],
+        "linkIds": [
+          3
+        ],
+        "floating": null
+      }
+    ],
+    "linkExtensions": [
+      {
+        "id": 3,
+        "parentId": 3
+      }
+    ]
   },
   "version": 0.4
 }

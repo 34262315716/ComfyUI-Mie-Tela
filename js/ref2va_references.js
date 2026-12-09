@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 
-const NODE_ID = "MieTelaRef2VASampler";
+const REFERENCE_NODES = new Set(["MieTelaRef2VASampler", "MieTelaRef2VAReferences"]);
 const PICTURE_SOCKET = /^reference_images[.]ref_image_(\d+)$/;
 const AUDIO_SOCKET = /^additional_reference_audio[.]audio_(\d+)$/;
 
@@ -49,7 +49,7 @@ function presentReferences(node) {
 app.registerExtension({
     name: "Mie.TelaRef2VAReferences",
     beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData.name !== NODE_ID) return;
+        if (!REFERENCE_NODES.has(nodeData.name)) return;
         for (const hook of ["onNodeCreated", "onConfigure", "onConnectionsChange"]) {
             const original = nodeType.prototype[hook];
             nodeType.prototype[hook] = function (...args) {

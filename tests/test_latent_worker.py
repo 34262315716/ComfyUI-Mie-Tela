@@ -234,6 +234,21 @@ class TelaLatentTest(unittest.TestCase):
         self.assertLess(abi4.index(int8), abi4.index("video-vae-decode=F:/video.safetensors"))
         self.assertNotIn(option, abi4)
 
+    def test_v2_reports_unsupported_runtime_options_at_sampling(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", vram_budget="auto", sampler="euler", knots="1,0", loras=[],
+                   strict_runtime_options=True)
+        for abi in (4, 5):
+            with self.subTest(abi=abi), self.assertRaisesRegex(ValueError, "TileShare.*Tela Check Runtime"):
+                latent_worker.generation_options(dict(job, vae_tileshare=True), abi)
+        self.assertIn("quant=vae-video-dec=int8:tile",
+                      latent_worker.generation_options(dict(job, vae_tileshare=True), 2))
+        with self.assertRaisesRegex(ValueError, "Live Preview.*Tela Check Runtime.*Update Tela"):
+            latent_worker.generation_options(dict(job, live_preview=True), 2)
+        latent_worker.generation_options(dict(job, live_preview=True), 4)
+        with self.assertRaisesRegex(ValueError, "res_multistep.*Tela Check Runtime.*Update Tela"):
+            latent_worker.generation_options(dict(job, sampler="res_multistep"), 4)
+
     def test_force_single_pass_covers_the_entire_clip_at_the_same_budget(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
                    tokenizer="tokenizer", frames=243, vram_budget="6gb", sampler="lcm", knots="1,0", loras=[])
@@ -242,6 +257,18 @@ class TelaLatentTest(unittest.TestCase):
         self.assertIn("vram-budget=6gb", enabled)
         self.assertIn("window-frames=243", enabled)
         self.assertEqual([item for item in enabled if item != "window-frames=243"], default)
+
+    def test_v2_window_settings_are_forwarded_and_gated_by_runtime(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", frames=243, vram_budget="auto", sampler="lcm", knots="1,0", loras=[])
+        window = dict(window_frames=124, window_overlap=39, window_blend="warmup:4:5", window_rope="global")
+        manual = dict(job, window_settings=window)
+        flags = [item for item in latent_worker.generation_options(manual, 5) if item.startswith("window-")]
+        self.assertCountEqual(flags, ["window-frames=124", "window-overlap=39", "window-blend=warmup:4:5", "window-rope=global"])
+        with self.assertRaisesRegex(ValueError, "Tela v0.5.1.*Tela Check Runtime.*Update Tela"):
+            latent_worker.generation_options(manual, 2)
+        single = latent_worker.generation_options(dict(manual, force_single_pass=True), 2)
+        self.assertEqual([item for item in single if item.startswith("window-")], ["window-frames=243"])
 
     def test_pin_progress_ignores_local_blocks_and_keeps_global_total_until_end(self):
         with tempfile.TemporaryDirectory() as directory:

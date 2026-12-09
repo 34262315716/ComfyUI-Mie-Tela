@@ -88,7 +88,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     images, reference_video, reference_audio, first=None, last=None, *, preview=False,
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
                     vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False,
-                    audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False, preview_settings=None):
+                    audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False, preview_settings=None,
+                    window_settings=None, strict_runtime_options=False):
     executable = find_executable()
     library = find_h3_library(executable)
     tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
@@ -173,6 +174,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "seed": seed, "vram_budget": vram_budget, "preview": preview,
             "vae_tileshare": vae_tileshare,
             "force_single_pass": force_single_pass,
+            "window_settings": window_settings,
+            "strict_runtime_options": strict_runtime_options,
             "spark": spark,
             "progress_file": str(progress_file),
             **media,
@@ -181,7 +184,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         prepare_vram_for_subprocess(model_management)
         try:
             description = "a native H3 latent with Force Single Pass enabled" if force_single_pass else "a native H3 latent"
-            if sampler == "res_multistep" and reference_video is not None and not force_single_pass:
+            if (sampler == "res_multistep" and reference_video is not None and not force_single_pass
+                    and (window_settings or {}).get("window_blend", "auto") == "auto"):
                 description += " (res_multistep needs single-pass or pin windowing; guided auto windowing can choose average)"
             run_output_process(
                 [sys.executable, str(worker), str(config), str(output)],
