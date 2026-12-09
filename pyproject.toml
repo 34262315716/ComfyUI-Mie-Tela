@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-mie-tela"
-version = "0.10.0"
+version = "0.10.1"
 description = "Run MiniMax H3 FL2VA and Ref2VA in ComfyUI with Tela, use acceleration LoRAs, and refine upscaled video latents in a second pass."
 readme = "README.md"
 requires-python = ">=3.10"

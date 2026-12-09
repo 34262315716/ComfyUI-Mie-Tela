@@ -10,7 +10,7 @@
 
 - **FL2VA 文生和首尾帧生视频，Ref2VA 全能参考。** 使用 ABI 5 运行时时可接最多三路独立参考音频。
 - **加速 LoRA。** 可用 Pika 六步预设，也能串联多个 LoRA，分别设定强度。
-- **两阶段采样放大。** 用 AV Latent 放大一采的画面，同时把一采音频带入二采。
+- **Windows 和 Linux 均支持 AV Latent 两阶段放大。** 放大一采画面的同时，把一采音频带入二采。
 - **灵活的显存预算。** 可选 `24gb`、`32gb` 档位，也可按 MiB 或 GiB 输入自定义 Tela 预算，例如 `7230mb`。
 - **Spark-H3 注意力优化与一采实时预览。**
 - **可选采样器、调度器和自定义 `SIGMAS`。** 使用 ABI 5 运行时时支持 `res_multistep`。
@@ -71,14 +71,14 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 
 ### 自动下载太慢或失败
 
-1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，下载 `tela-windows-x86_64.zip`。文件名无 CUDA 后缀的归档就是 cu128 版。[Tela v0.5.18 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [夸克网盘 v0.4.8 离线恢复包](https://pan.quark.cn/s/bdd6b7526ce2)
+1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，下载当前插件支持的 `tela-windows-x86_64.zip`。文件名无 CUDA 后缀的归档就是 cu128 版。夸克网盘会持续更新 Windows 和 Linux 的离线包。 [Tela v0.5.18 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [夸克网盘离线包](https://pan.quark.cn/s/bdd6b7526ce2)
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
 ## Linux 安装
 
 1. 通过 **ComfyUI Manager** 安装插件，或将仓库克隆到 `ComfyUI/custom_nodes`。手动安装时，激活 ComfyUI 使用的 Python 环境，再在插件目录执行 `python install.py`。
-2. 安装器会下载并校验插件已验收的最新 Linux x86_64 官方包，目前为 **v0.5.8（cu128）**。离线安装时，将完整的 `tela-linux-x86_64.tar.gz` 放到 `install.py` 同级目录，然后重启 ComfyUI。若 Python 环境下载时报 TLS 证书错误，也可按这个步骤离线安装。[Tela v0.5.8 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8)
+2. 安装器会下载并校验插件已验收的最新 Linux x86_64 官方包，目前为 **v0.5.8（cu128）**。离线安装时，下载当前插件支持的 `tela-linux-x86_64.tar.gz`，将完整归档放到 `install.py` 同级目录，然后重启 ComfyUI。若 Python 环境下载时报 TLS 证书错误，也可按这个步骤离线安装。 [Tela v0.5.8 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8) · [夸克网盘离线包](https://pan.quark.cn/s/bdd6b7526ce2)
 3. 添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。确认 CUDA 初始化成功后，再运行工作流。
 
 校验和解压成功后，安装器会删除本次使用的归档。清理失败时会在日志中提示归档路径，已安装的运行时仍可使用。
@@ -95,7 +95,9 @@ Windows 上点 **Update Tela** 可以选择 CUDA 构建，默认沿用当前构�
 
 如果已经下载了清单内的最新归档，可以放到插件根目录并点 **Update Tela**。文件的 SHA-256 和清单匹配后即可安装。清单外的归档原样保留。手动管理也可以解压清单内的官方包，并在启动 ComfyUI 前把 `TELA_EXECUTABLE` 指向其中的可执行文件。
 
-Tela v0.5.18 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。Windows 的两个 CUDA 构建可以并存安装，通过 **Restore Previous Version** 切回之前的构建。Linux x86_64 使用 v0.5.8 通过了生成测试。
+Tela v0.5.18 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。Windows 的两个 CUDA 构建可以并存安装，通过 **Restore Previous Version** 切回之前的构建。
+
+插件 v0.10.0 已在 Linux x86_64 的 ComfyUI V9 上通过 AV Latent 两阶段实测，使用 RTX 3080 和 Tela v0.5.8（cu128）。Ref2VA 一采输出 320 × 192，将 AV Latent 放大后由 FL2VA 二采输出 480 × 288。两个视频均为 22 帧、24 fps，解码后的 32 kHz PCM 音轨逐字节一致。
 
 **Check Runtime** 会显示实际使用的可执行文件、共享库、ABI 和 CUDA 状态。旧工作流可以继续使用原来的接线和保存值。在 ABI 4 下，原先开启 `vae_tileshare` 的工作流使用标准 INT8 解码。
 

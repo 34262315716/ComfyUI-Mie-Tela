@@ -10,7 +10,7 @@ This plugin wraps the official Tela runtime for ComfyUI. The latest approved run
 
 - **FL2VA text-to-video and first/last-frame animation, plus multimodal Ref2VA.** Use up to three standalone audio references with an ABI 5 runtime.
 - **Acceleration LoRAs.** Supports the six-step Pika preset and LoRA stacks with individual strengths.
-- **Two-stage upscaling with AV Latent.** Upscale the first-pass video latent while carrying its audio into refinement.
+- **Two-stage upscaling with AV Latent on Windows and Linux.** Upscale the first-pass video latent while carrying its audio into refinement.
 - **Flexible VRAM budgets.** Select `24gb` or `32gb`, or enter a custom Tela budget in MiB or GiB, such as `7230mb`.
 - **Spark-H3 attention and live generation previews.**
 - **Sampler, scheduler, and custom `SIGMAS` controls.** Use `res_multistep` with an ABI 5 runtime.
@@ -71,14 +71,14 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 ### If the automatic download is slow or fails
 
-1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip`. The unsuffixed archive is the cu128 build. [Tela v0.5.18 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [Quark Drive mirror for v0.4.8 offline recovery](https://pan.quark.cn/s/bdd6b7526ce2)
+1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip` for a version supported by your installed plugin. The unsuffixed archive is the cu128 build. The Quark Drive mirror is updated with new Windows and Linux packages. [Tela v0.5.18 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [Quark Drive offline packages](https://pan.quark.cn/s/bdd6b7526ce2)
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
 ## Install on Linux
 
 1. Install the plugin with **ComfyUI Manager** or clone it into `ComfyUI/custom_nodes`. For a manual installation, activate ComfyUI’s Python environment and run `python install.py` from the plugin directory.
-2. The installer downloads and verifies the newest official Linux x86_64 package approved by the plugin, currently **v0.5.8 (cu128)**. For offline installation, place the intact `tela-linux-x86_64.tar.gz` next to `install.py` and restart ComfyUI. Use the same offline steps if your Python environment reports a TLS certificate error. [Tela v0.5.8 official release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8)
+2. The installer downloads and verifies the newest official Linux x86_64 package approved by the plugin, currently **v0.5.8 (cu128)**. For offline installation, download a supported `tela-linux-x86_64.tar.gz`, place it intact next to `install.py`, and restart ComfyUI. Use the same offline steps if your Python environment reports a TLS certificate error. [Tela v0.5.8 official release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8) · [Quark Drive offline packages](https://pan.quark.cn/s/bdd6b7526ce2)
 3. Add **Tela Check Runtime 🐑** and click **Check Runtime** to verify CUDA before running a workflow.
 
 The installer deletes the archive it used after successful extraction and verification. If archive cleanup fails, the installer logs its path and the installed runtime remains usable.
@@ -95,7 +95,9 @@ Click **Restore Previous Version** if a workflow stops working after an update. 
 
 If you already have the newest approved archive, place it next to `install.py` and click **Update Tela**. The installer reuses the file when its SHA-256 matches the manifest. Archives outside the manifest stay in place. To manage Tela manually, extract an approved official package and set `TELA_EXECUTABLE` to its executable before starting ComfyUI.
 
-Tela v0.5.18 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Both Windows CUDA builds can be installed side by side and restored through **Restore Previous Version**. Tela v0.5.8 has passed the generation checks on Linux x86_64.
+Tela v0.5.18 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Both Windows CUDA builds can be installed side by side and restored through **Restore Previous Version**.
+
+On Linux x86_64, plugin v0.10.0 passed the AV Latent two-stage test on ComfyUI V9 with an RTX 3080 and Tela v0.5.8 (cu128). Ref2VA generated a 320 × 192 clip, and FL2VA refined the upscaled AV Latent at 480 × 288. Both clips had 22 frames at 24 fps, and their decoded 32 kHz PCM audio matched byte for byte.
 
 **Check Runtime** reports the active executable, library, ABI, and CUDA status. Saved workflows keep their connections and values. On ABI 4, workflows with `vae_tileshare` enabled use standard INT8 decode.
 
