@@ -17,6 +17,14 @@ function mountStatus(node) {
         <progress data-role="progress" aria-label="Runtime check progress" hidden></progress>
         <p data-role="phase" hidden></p>
         <p data-role="summary" hidden></p>
+        <div data-role="builds" hidden>
+            <p data-role="driver"></p>
+            <div class="tela-runtime-build-controls">
+                <label>CUDA build <select data-role="build"></select></label>
+                <button type="button" data-role="install">Install selected build</button>
+            </div>
+            <p data-role="buildReason" hidden></p>
+        </div>
         <div data-role="download" hidden>
             <div class="tela-runtime-links">
                 <a data-role="official" target="_blank" rel="noopener noreferrer">Download Tela</a>
@@ -33,11 +41,12 @@ function mountStatus(node) {
     );
     panel.card = card;
     panel.diagnostic = details;
+    panel.install.addEventListener("click", () => checkRuntime(node, "update", panel.build.value));
     node.telaRuntimePanel = panel;
     node.addDOMWidget("Tela runtime status", "tela-runtime-status", card, {
         serialize: false,
         hideOnZoom: false,
-        getMinHeight: () => panel.download.hidden ? 115 : 225,
+        getMinHeight: () => panel.download.hidden && panel.builds.hidden ? 115 : 225,
     });
     const [width, height] = node.computeSize();
     node.setSize([Math.max(345, width), height]);
@@ -57,6 +66,7 @@ function setState(node, state, title, details = "") {
     panel.diagnostic.hidden = !details || state === "error";
     panel.diagnostic.open = false;
     panel.download.hidden = true;
+    panel.builds.hidden = true;
     return panel;
 }
 
@@ -77,9 +87,8 @@ function showResult(node, result) {
         panel.folder.textContent = directory;
     }
     if (node.telaRollbackButton) {
-        node.telaRollbackButton.name = result.previous_version
-            ? `Restore Tela ${result.previous_version}`
-            : "Restore Previous Version";
+        const previous = [result.previous_version, result.previous_build].filter(Boolean).join(" ");
+        node.telaRollbackButton.name = previous ? `Restore Tela ${previous}` : "Restore Previous Version";
     }
     node.setSize([node.size[0], node.computeSize()[1]]);
     node.setDirtyCanvas(true, true);
@@ -134,14 +143,54 @@ async function readEvents(response, onProgress, onActivity) {
     }
 }
 
-async function checkRuntime(node, action = "check") {
+async function chooseRuntimeBuild(node) {
+    if (node.telaRuntimeChecking) return;
+    node.telaRuntimeChecking = true;
+    setState(node, "checking", "Checking CUDA builds");
+    let result;
+    try {
+        const response = await api.fetchApi("/mie/tela/check-runtime?action=builds", {
+            method: "POST", signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error(`Runtime options returned HTTP ${response.status}.`);
+        result = await response.json();
+    } catch (error) {
+        setState(node, "error", "Could not check CUDA builds", error.message ?? String(error));
+        return;
+    } finally {
+        node.telaRuntimeChecking = false;
+        node.setDirtyCanvas(true, true);
+    }
+    if (result.busy) return checkRuntime(node, "status");
+    if (result.choices.length < 2) return checkRuntime(node, "update");
+
+    const panel = setState(node, "choice", "Update Tela");
+    panel.build.replaceChildren(...result.choices.map(choice => {
+        const option = new Option(`Tela ${choice.version} · ${choice.build}`, choice.build);
+        option.disabled = !choice.enabled;
+        return option;
+    }));
+    const selected = result.choices.find(choice => choice.build === result.active_build && choice.enabled)
+        ?? result.choices.find(choice => choice.enabled);
+    panel.build.value = selected?.build ?? "";
+    panel.install.disabled = !selected;
+    panel.driver.textContent = result.driver_cuda ? `NVIDIA driver supports CUDA ${result.driver_cuda}.` : "NVIDIA driver capability unavailable.";
+    const reason = result.choices.find(choice => choice.reason)?.reason;
+    panel.buildReason.textContent = reason ?? "";
+    panel.buildReason.hidden = !reason;
+    panel.builds.hidden = false;
+    node.setSize([node.size[0], node.computeSize()[1]]);
+    node.setDirtyCanvas(true, true);
+}
+
+async function checkRuntime(node, action = "check", build) {
     if (node.telaRuntimeChecking) return;
     node.telaRuntimeChecking = true;
     const controller = new AbortController();
     let timeout;
     const limit = 95;
-    const titles = {check: "Checking runtime", update: "Updating Tela", rollback: "Restoring Tela"};
-    const phases = {check: "runtime", update: "release", rollback: "rollback"};
+    const titles = {check: "Checking runtime", update: "Updating Tela", rollback: "Restoring Tela", status: "Checking runtime update"};
+    const phases = {check: "runtime", update: "release", rollback: "rollback", status: "runtime"};
     const watch = () => {
         clearTimeout(timeout);
         timeout = setTimeout(() => controller.abort(), limit * 1000);
@@ -150,7 +199,9 @@ async function checkRuntime(node, action = "check") {
         const panel = setState(node, "checking", titles[action]);
         showProgress(panel, {phase: phases[action]});
         watch();
-        const url = `/mie/tela/check-runtime?action=${action}`;
+        const query = new URLSearchParams({action});
+        if (build) query.set("cuda", build);
+        const url = `/mie/tela/check-runtime?${query}`;
         const response = await api.fetchApi(url, {method: "POST", signal: controller.signal});
         if (response.status === 404) {
             throw new Error("The check endpoint is unavailable. Restart ComfyUI after updating the plugin.");
@@ -181,7 +232,7 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, arguments);
             const button = this.addWidget("button", "Check Runtime", null, () => checkRuntime(this), {serialize: false});
             button.serialize = false;
-            const update = this.addWidget("button", "Update Tela", null, () => checkRuntime(this, "update"), {serialize: false});
+            const update = this.addWidget("button", "Update Tela", null, () => chooseRuntimeBuild(this), {serialize: false});
             update.serialize = false;
             this.telaRollbackButton = this.addWidget("button", "Restore Previous Version", null,
                 () => checkRuntime(this, "rollback"), {serialize: false});

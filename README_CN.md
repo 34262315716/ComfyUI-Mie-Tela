@@ -6,11 +6,11 @@
 
 ## 在 ComfyUI 里生成 MiniMax H3 有声视频
 
-这是 Tela 官方运行时的 ComfyUI 包装器。目前 Windows 已验收的最高版本是 **Tela v0.5.16（cu128）**，Linux 是 **v0.5.8（cu128）**。已验收的旧版本可用于回退。
+这是 Tela 官方运行时的 ComfyUI 包装器。目前 Windows 已验收的最高版本是 **Tela v0.5.18（cu128 或 cu134）**，Linux 是 **v0.5.8（cu128）**。已验收的旧版本可用于回退。
 
 - **FL2VA 文生和首尾帧生视频，Ref2VA 全能参考。** 使用 ABI 5 运行时时可接最多三路独立参考音频。
 - **加速 LoRA。** 可用 Pika 六步预设，也能串联多个 LoRA，分别设定强度。
-- **两阶段采样放大。** 从空 latent 一采，放大视频 latent 后接入 Tela 二采。
+- **两阶段采样放大。** 用 AV Latent 放大一采的画面，同时把一采音频带入二采。
 - **灵活的显存预算。** 可选 `24gb`、`32gb` 档位，也可按 MiB 或 GiB 输入自定义 Tela 预算，例如 `7230mb`。
 - **Spark-H3 注意力优化与一采实时预览。**
 - **可选采样器、调度器和自定义 `SIGMAS`。** 使用 ABI 5 运行时时支持 `res_multistep`。
@@ -60,7 +60,7 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 ## Windows 安装
 
 1. 在 **Mie V9 启动器**或 **ComfyUI Manager** 里通过 Git URL 安装 [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git)。管理器会执行插件的安装脚本。部分 Manager 设置会等到下次启动 ComfyUI 时执行。
-2. 安装器会下载并校验已验收的 Windows x64 官方包，目前为 **v0.5.16（cu128）**。运行时按版本保存在插件内的 `.runtime/`。
+2. 安装器会下载并校验已验收的 Windows x64 官方包，目前为 **v0.5.18（cu128）**。运行时按版本保存在插件内的 `.runtime/`。
 3. 启动 ComfyUI，添加 **Tela Check Runtime 🐑**，点击 **Check Runtime**。节点在当前 ComfyUI 服务器上检查运行时文件，并试启动 Tela 验证 CUDA。缺少运行时时，节点会提供官方下载和安装指引。显示 **Runtime ready** 后，导入示例工作流并选择模型和参考素材。
 
 手工安装时，把仓库克隆到 `ComfyUI/custom_nodes`，再用 ComfyUI 自带的 Python 在插件目录执行 `python install.py`。以下命令适用于标准 Windows 便携版，请在插件目录执行。
@@ -71,7 +71,7 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 
 ### 自动下载太慢或失败
 
-1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，下载 `tela-windows-x86_64.zip`。文件名无 CUDA 后缀的归档就是 cu128 版。[Tela v0.5.16 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.16) · [夸克网盘 v0.4.8 离线恢复包](https://pan.quark.cn/s/bdd6b7526ce2)
+1. 如果 Python 提示 TLS 证书错误或下载卡住，结束当前安装任务，下载 `tela-windows-x86_64.zip`。文件名无 CUDA 后缀的归档就是 cu128 版。[Tela v0.5.18 官方发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [夸克网盘 v0.4.8 离线恢复包](https://pan.quark.cn/s/bdd6b7526ce2)
 2. 保持 ZIP 原样，放到**插件根目录**，和 `install.py` 同级。之前的下载半成品无需手动清理。
 3. 重启 ComfyUI。插件启动钩子会校验并解压根目录里的 ZIP。安装完成后，用 **Tela Check Runtime 🐑** 确认 Tela 可以启动。
 
@@ -87,13 +87,15 @@ FL2VA 和 Ref2VA 的一采、二采都可以独立选择采样器和调度器。
 
 Tela 从 v0.5.2 起更换了上游运行时许可，使用时请查看对应版本的条款。[Tela v0.5.1 许可](https://github.com/sfumato-ai/tela/blob/v0.5.1/LICENSE) · [Tela v0.5.8 BSL 1.1 许可](https://github.com/sfumato-ai/tela/blob/v0.5.8/LICENSE)
 
+Windows 上点 **Update Tela** 可以选择 CUDA 构建，默认沿用当前构建。首次安装使用 cu128。选择 cu134 需要 NVIDIA 驱动支持 CUDA 13.0 或以上（R580+）。插件会在下载前检测驱动，并在启用新运行时前验证 CUDA 能否初始化。离线更新 cu134 时，把 `tela-windows-x86_64-cu134.zip` 放到插件根目录，选择 cu134 后点 **Install selected build**。[官方安装包和驱动要求](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
+
 在 **Tela Check Runtime 🐑** 节点点 **Update Tela**，或在插件目录运行 `python install.py --update`，即可安装当前插件清单里、本平台已验收的最新版本。新版本通过验收并随插件清单更新后，用户才能从这个入口升级。ComfyUI Manager 日常更新插件时沿用当前仍在清单里的 Tela。切换运行时后，同一工作流会重新采样，固定种子的生成结果也可能变化。
 
 如果新版跑某个工作流有问题，点 **Restore Previous Version** 恢复已安装的上一版本。这个选择会在重启后保留，下一次点 **Update Tela** 可以重新启用最新版。更新过程中即使关掉浏览器，ComfyUI 服务器仍会继续处理。重新打开页面后点 **Check Runtime** 可查看进度或当前启用的版本。
 
 如果已经下载了清单内的最新归档，可以放到插件根目录并点 **Update Tela**。文件的 SHA-256 和清单匹配后即可安装。清单外的归档原样保留。手动管理也可以解压清单内的官方包，并在启动 ComfyUI 前把 `TELA_EXECUTABLE` 指向其中的可执行文件。
 
-Tela v0.5.16 cu128 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。从 v0.5.8 升级和回退至 v0.5.8 均已验证。Linux x86_64 使用 v0.5.8 通过了相同的生成测试。
+Tela v0.5.18 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采实时预览的 GPU 实测。Windows 的两个 CUDA 构建可以并存安装，通过 **Restore Previous Version** 切回之前的构建。Linux x86_64 使用 v0.5.8 通过了生成测试。
 
 **Check Runtime** 会显示实际使用的可执行文件、共享库、ABI 和 CUDA 状态。旧工作流可以继续使用原来的接线和保存值。在 ABI 4 下，原先开启 `vae_tileshare` 的工作流使用标准 INT8 解码。
 
@@ -151,7 +153,7 @@ FL2VA 和 Ref2VA 节点都需在 **Text Encoder**、**Video VAE** 和 **Audio VA
 ### 两阶段接线
 
 1. **一采**。把 **Empty MiniMax H3 AV Latent** 接入 **Tela Ref2VA Sampler 🐑**，将起点设为 `empty latent`。示例用 `pika_6`、降噪 1.0，并用 **Tela Add LoRA 🐑** 接入 Pika。
-2. **二采**。将一采视频 `LATENT` 放大后接入 **Tela FL2VA Sampler 🐑**，将起点设为 `input latent`。示例用 Euler 3 步、降噪 0.2，并接入 TaoMate。将二采图像和一采音轨分别接入 **Create Video** 合成。
+2. **二采**。把一采节点的 **AV Latent** 经 **MiniMax H3 Latent Upscale With Model** 接入 **Tela FL2VA Sampler 🐑**，将起点设为 `input latent`。放大节点会保留音频 latent，二采会固定这段音频来细化画面。示例用 Euler 3 步、降噪 0.2，并接入 TaoMate。将二采图像和一采原始的 **AUDIO** 接入 **Create Video** 合成。
 
 ## 开发验证
 

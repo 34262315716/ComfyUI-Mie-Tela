@@ -1,6 +1,7 @@
 """Install or update an official Tela runtime for ComfyUI."""
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -45,19 +46,55 @@ def load_runtime_release(root):
     if sys.platform not in {"win32", "linux"} or platform.machine().lower() not in {"amd64", "x86_64"}:
         return None
     manifest = json.loads((root / "runtime_release.json").read_text(encoding="utf-8"))
-    releases = sorted(manifest.get(sys.platform, ()), key=lambda item: version_key(item["version"]), reverse=True)
+    releases = sorted(manifest.get(sys.platform, ()),
+                      key=lambda item: (runtime_build(item) == "cu128", version_key(item["version"])), reverse=True)
     if not releases:
         return None
     latest, *older = releases
     return {**latest, "older": older}
 
 
+def runtime_build(release):
+    return release.get("cuda", "cu128")
+
+
+def runtime_key(release):
+    version = release["version"]
+    build = runtime_build(release)
+    # Keep existing cu128 directories and saved activation records valid.
+    return version if build == "cu128" else f"{version}-{build}"
+
+
 def runtime_directory(runtime_root, release):
-    return runtime_root / release.get("directory", f"tela-{release['version']}")
+    return runtime_root / release.get("directory", f"tela-{runtime_key(release)}")
 
 
 def approved_runtime_releases(release):
     return (release, *release.get("older", ()))
+
+
+def detect_cuda_driver_version():
+    name = "nvcuda.dll" if sys.platform == "win32" else "libcuda.so.1"
+    try:
+        driver = ctypes.CDLL(name)
+        version = ctypes.c_int()
+        if driver.cuDriverGetVersion(ctypes.byref(version)) == 0 and version.value > 0:
+            return version.value
+    except (OSError, AttributeError):
+        pass
+    return None
+
+
+def format_cuda_driver_version(version):
+    return f"{version // 1000}.{version % 1000 // 10}"
+
+
+def cuda_build_error(build, driver_version):
+    if build == "cu134" and (driver_version is None or driver_version < 13000):
+        detected = (f"The driver reports CUDA {format_cuda_driver_version(driver_version)}."
+                    if driver_version is not None else "The NVIDIA driver version could not be detected.")
+        return f"cu134 requires an NVIDIA driver with CUDA 13.0 support (R580 or newer). {detected}"
+    return None
 
 
 def version_key(version):
@@ -70,7 +107,7 @@ def installed_runtimes(runtime_root, bundled):
     for release in approved_runtime_releases(bundled):
         directory = runtime_directory(runtime_root, release)
         if is_complete(directory, required_runtime_files(release)):
-            installed.setdefault(release["version"], (directory, release))
+            installed.setdefault(runtime_key(release), (directory, release))
     return installed
 
 
@@ -83,9 +120,9 @@ def runtime_selection(runtime_root):
 
 
 def selected_runtime(installed, selection):
-    version = selection.get("active")
-    if isinstance(version, str) and version in installed:
-        return installed[version]
+    active = selection.get("active")
+    if isinstance(active, str) and active in installed:
+        return installed[active]
     return next(iter(installed.values()), None)
 
 
@@ -98,10 +135,11 @@ def previous_runtime(installed, selection):
     if current is None:
         return None
     previous = selection.get("previous")
-    older = [version for version in installed if version_key(version) < version_key(current[1]["version"])]
-    if previous in older:
+    if isinstance(previous, str) and previous in installed and installed[previous] != current:
         return installed[previous]
-    return installed[older[0]] if older else None
+    release = current[1]
+    return next((item for item in installed.values() if runtime_build(item[1]) == runtime_build(release)
+                 and version_key(item[1]["version"]) < version_key(release["version"])), None)
 
 
 def activate_runtime(runtime_root, version, previous=None):
@@ -120,13 +158,18 @@ def rollback_runtime(root, *, verify=None):
     if bundled is None:
         raise RuntimeError("Managed Tela runtimes are available on Windows and Linux x86_64.")
     runtime_root = root / ".runtime"
-    previous = previous_runtime(installed_runtimes(runtime_root, bundled), runtime_selection(runtime_root))
+    installed = installed_runtimes(runtime_root, bundled)
+    selection = runtime_selection(runtime_root)
+    previous = previous_runtime(installed, selection)
     if previous is None:
         raise RuntimeError("No previous Tela version is installed.")
     directory, release = previous
     if verify is not None:
         verify(directory, release)
-    activate_runtime(runtime_root, release["version"])
+    current = selected_runtime(installed, selection)[1]
+    # Allow switching back between two builds of the same release.
+    reverse = runtime_key(current) if current["version"] == release["version"] else None
+    activate_runtime(runtime_root, runtime_key(release), reverse)
     return directory
 
 
@@ -137,6 +180,8 @@ def is_complete(directory, required=REQUIRED_WINDOWS_FILES):
 def required_runtime_files(release):
     linux = release["name"].endswith(".tar.gz")
     files = REQUIRED_LINUX_FILES if linux else REQUIRED_WINDOWS_FILES
+    if not linux and runtime_build(release) == "cu134":
+        files = tuple(name.replace("64_12.dll", "64_13.dll") for name in files)
     if release.get("abi", 0) >= 4:
         files += ("assets/qwen3vl-act-scales.safetensors",)
     return files
@@ -266,7 +311,7 @@ def discard_cached_archive(cached, releases):
 
 def install_runtime(runtime_root, release, *, offline_archive=None, offline_only=False, verify=None, on_progress=None):
     runtime_root.mkdir(parents=True, exist_ok=True)
-    known = approved_runtime_releases(release)
+    known = [item for item in approved_runtime_releases(release) if runtime_build(item) == runtime_build(release)]
     cached = runtime_root / release["name"]
     destination = runtime_directory(runtime_root, release)
     required = required_runtime_files(release)
@@ -391,40 +436,45 @@ def verify_runtime(staged, release):
     return abi
 
 
-def update_runtime(root, *, on_progress=None, allow_offline_recovery=False, verify=verify_runtime):
-    latest = load_runtime_release(root)
-    if latest is None:
+def update_runtime(root, *, build=None, on_progress=None, allow_offline_recovery=False, verify=verify_runtime):
+    catalog = load_runtime_release(root)
+    if catalog is None:
         raise RuntimeError("Automatic runtime setup is available on Windows and Linux x86_64.")
     runtime_root = root / ".runtime"
     if on_progress:
         on_progress({"event": "progress", "phase": "release"})
-    installed_versions = installed_runtimes(runtime_root, latest)
+    installed_versions = installed_runtimes(runtime_root, catalog)
     selection = runtime_selection(runtime_root)
     current = selected_runtime(installed_versions, selection)
-    best = installed_versions.get(latest["version"])
+    build = build or runtime_build(current[1] if current else catalog)
+    releases = [item for item in approved_runtime_releases(catalog) if runtime_build(item) == build]
+    if not releases:
+        raise RuntimeError(f"CUDA build {build} is not approved on this platform.")
+    if build == "cu134" and (reason := cuda_build_error(build, detect_cuda_driver_version())):
+        raise RuntimeError(reason)
+    latest = releases[0]
+    best = installed_versions.get(runtime_key(latest))
     if best is not None:
         if best != current:
             verify(best[0], best[1])
-            activate_runtime(runtime_root, best[1]["version"], current[1]["version"] if current else None)
+            activate_runtime(runtime_root, runtime_key(best[1]), runtime_key(current[1]) if current else None)
         print(f"[Mie-Tela] Runtime is up to date: {best[0]}", flush=True)
         return best[0]
-    previous = current[1]["version"] if current else None
-    if previous and selection.get("active") != previous:
-        activate_runtime(runtime_root, previous, selection.get("previous"))
+    previous = runtime_key(current[1]) if current else None
     offline = root / latest["name"]
     checksum = archive_sha256(offline) if offline.is_file() else None
     try:
         installed = install_runtime(runtime_root, latest, offline_archive=offline if checksum == latest["sha256"] else None,
                                     verify=verify, on_progress=on_progress)
     except (OSError, RuntimeError) as error:
-        recovery = next((item for item in latest.get("older", ()) if checksum == item["sha256"]), None)
+        recovery = next((item for item in releases[1:] if checksum == item["sha256"]), None)
         if not allow_offline_recovery or current or recovery is None:
             raise
         print(f"[Mie-Tela] Tela {latest['version']} could not be installed: {error}. Using the approved local {recovery['version']} archive.", flush=True)
         latest = recovery
         installed = install_runtime(runtime_root, latest, offline_archive=offline, offline_only=True,
                                     verify=verify, on_progress=on_progress)
-    activate_runtime(runtime_root, latest["version"], previous)
+    activate_runtime(runtime_root, runtime_key(latest), previous)
     return installed
 
 

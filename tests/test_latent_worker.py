@@ -72,6 +72,23 @@ class TelaLatentTest(unittest.TestCase):
         self.assertEqual(inputs.audio_ref_count, 3)
         self.assertEqual([inputs.audio_refs[i].pcm[0] for i in range(3)], [0.25, 0.5, 0.75])
 
+    def test_preview_loads_cuda_runtime_bundled_with_tela(self):
+        from unittest.mock import patch
+
+        for platform, library_name, cuda_name in (
+            ("nt", "h3.dll", "cudart64_13.dll"),
+            ("nt", "h3.dll", "cudart64_12.dll"),
+            ("posix", "libh3.so", "libcudart.so.13"),
+            ("posix", "libh3.so", "libcudart.so.12"),
+        ):
+            with self.subTest(cuda_name=cuda_name), tempfile.TemporaryDirectory() as folder:
+                library = pathlib.Path(folder) / library_name
+                cuda_runtime = library.with_name(cuda_name)
+                cuda_runtime.touch()
+                with patch.object(latent_worker.os, "name", platform), patch.object(latent_worker.c, "CDLL") as load:
+                    latent_worker.open_preview_cuda(library)
+                load.assert_called_once_with(str(cuda_runtime))
+
     def test_preview_frame_copies_each_channel_at_the_requested_time(self):
         planes = np.arange(24 * 3 * 2 * 4, dtype=np.float32).reshape(24, 3, 2, 4)
         ev = latent_worker.ProgressEvent(video_t=3, video_h=2, video_w=4, denoised=planes.ctypes.data_as(latent_worker.PCM))
@@ -95,7 +112,7 @@ class TelaLatentTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "preview.json"
             preview = latent_worker.LivePreview(dict(path=path, factors=factors, bias=np.zeros(3),
-                                                     frames=3, size=64, fps=12))
+                                                     frames=3, size=64, fps=12), path.with_name("h3.dll"))
             preview.submit(event, (11, 62))
             packet = json.loads(path.read_text())
             with Image.open(BytesIO(base64.b64decode(packet["webp"]))) as image:

@@ -25,6 +25,24 @@ if "aiohttp" not in sys.modules:
 
 
 class RuntimeUpdateStreamTest(unittest.IsolatedAsyncioTestCase):
+    async def test_build_choices_report_incompatible_driver_before_update(self):
+        runtime_node = load_plugin_module("runtime_node")
+        catalog = {"version": "v0.5.18", "older": [{"version": "v0.5.18", "cuda": "cu134"}]}
+        app = web.Application()
+        app.router.add_post("/runtime", runtime_node.check_runtime_endpoint)
+        with (patch.object(runtime_node, "load_runtime_release", return_value=catalog),
+              patch.object(runtime_node, "managed_runtime", return_value=None),
+              patch.object(runtime_node, "detect_cuda_driver_version", return_value=12080)):
+            async with TestClient(TestServer(app)) as client:
+                response = await client.post("/runtime?action=builds")
+                data = await response.json()
+        self.assertEqual(data["driver_cuda"], "12.8")
+        self.assertEqual(data["active_build"], "cu128")
+        primary, alternate = data["choices"]
+        self.assertTrue(primary["enabled"])
+        self.assertFalse(alternate["enabled"])
+        self.assertIn("CUDA 13.0", alternate["reason"])
+
     async def test_update_continues_after_disconnect_and_check_rejoins(self):
         runtime_node = load_plugin_module("runtime_node")
         release = threading.Event()

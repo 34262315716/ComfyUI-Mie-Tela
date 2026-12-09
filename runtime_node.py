@@ -1,6 +1,7 @@
 """Check or update the Tela runtime on the ComfyUI server."""
 
 import asyncio
+from functools import partial
 import json
 import logging
 import os
@@ -14,8 +15,9 @@ from server import PromptServer
 
 from .backend import find_executable, find_h3_library, probe_tela_runtime, runtime_root
 from .install import (
-    installed_runtimes, load_runtime_release, previous_runtime, required_runtime_files, rollback_runtime,
-    runtime_directory, runtime_selection, update_runtime, verify_runtime,
+    approved_runtime_releases, cuda_build_error, detect_cuda_driver_version, format_cuda_driver_version,
+    installed_runtimes, load_runtime_release, managed_runtime, previous_runtime, required_runtime_files,
+    rollback_runtime, runtime_build, runtime_selection, selected_runtime, update_runtime, verify_runtime,
 )
 from .nodes import normalize_prompt_model_paths
 
@@ -52,10 +54,14 @@ def check_runtime_status(on_progress=None):
 
     root = Path(__file__).resolve().parent
     release = load_runtime_release(root)
-    managed_root = runtime_directory(root / ".runtime", release) if release is not None else None
+    runtime_dir = root / ".runtime"
+    installed = installed_runtimes(runtime_dir, release) if release and not os.environ.get("TELA_EXECUTABLE") else {}
+    selection = runtime_selection(runtime_dir)
+    current = selected_runtime(installed, selection)
+    managed_root, active_release = current or (None, None)
     try:
         executable = find_executable()
-        _verify_runtime_files(executable, managed_root, release)
+        _verify_runtime_files(executable, managed_root, active_release)
     except (FileNotFoundError, RuntimeError) as error:
         result = {"runtime_ready": False, "status": str(error)}
         if release is not None:
@@ -67,7 +73,7 @@ def check_runtime_status(on_progress=None):
         on_progress({"event": "progress", "phase": "cuda"})
     try:
         gpu = probe_tela_runtime(executable)
-        _verify_runtime_files(executable, managed_root, release, abi=gpu["abi_version"])
+        _verify_runtime_files(executable, managed_root, active_release, abi=gpu["abi_version"])
     except (RuntimeError, FileNotFoundError) as error:
         return {"runtime_ready": False, "status": str(error)}
 
@@ -76,18 +82,38 @@ def check_runtime_status(on_progress=None):
     total = gpu.get("vram_total_mb")
     if isinstance(free, int) and isinstance(total, int) and total:
         summary += f" · {free / 1024:.1f} / {total / 1024:.1f} GiB VRAM free"
+    version = gpu.get("version") or "unknown version"
+    if active_release:
+        version += f" ({runtime_build(active_release)})"
     lines = [f"Runtime ready: {executable}", summary,
-             f"Tela {gpu.get('version') or 'unknown version'} · H3 ABI {gpu['abi_version']} · CUDA initialized.",
+             f"Tela {version} · H3 ABI {gpu['abi_version']} · CUDA initialized.",
              f"H3 library: {gpu['library']}"]
     if gpu.get("support") == "untested":
         lines.append("Tela reports this GPU architecture as untested.")
     result = {"runtime_ready": True, "summary": summary, "status": "\n".join(lines)}
-    if release is not None and not os.environ.get("TELA_EXECUTABLE"):
-        runtime_dir = root / ".runtime"
-        previous = previous_runtime(installed_runtimes(runtime_dir, release), runtime_selection(runtime_dir))
-        if previous is not None:
-            result["previous_version"] = previous[1]["version"]
+    if active_release:
+        result["active_build"] = runtime_build(active_release)
+    if previous := previous_runtime(installed, selection):
+        result["previous_version"] = previous[1]["version"]
+        result["previous_build"] = runtime_build(previous[1])
     return result
+
+
+def runtime_build_choices(root):
+    release = load_runtime_release(root)
+    if release is None or os.environ.get("TELA_EXECUTABLE"):
+        return {"choices": []}
+    releases = {}
+    for candidate in approved_runtime_releases(release):
+        releases.setdefault(runtime_build(candidate), candidate)
+    driver = detect_cuda_driver_version() if "cu134" in releases else None
+    current = managed_runtime(root / ".runtime", release)
+    choices = []
+    for build, target in releases.items():
+        error = cuda_build_error(build, driver)
+        choices.append({"build": build, "version": target["version"], "enabled": error is None, "reason": error})
+    return {"choices": choices, "active_build": runtime_build(current[1] if current else release),
+            "driver_cuda": format_cuda_driver_version(driver) if driver is not None else None}
 
 
 def verify_managed_runtime(directory, release, on_progress):
@@ -98,13 +124,13 @@ def verify_managed_runtime(directory, release, on_progress):
     return abi
 
 
-def update_runtime_status(on_progress):
+def update_runtime_status(on_progress, *, build=None):
     if os.environ.get("TELA_EXECUTABLE"):
         raise RuntimeError("TELA_EXECUTABLE selects a manually managed runtime. Point it to an approved Tela version or remove the override to use managed updates.")
     if not _runtime_update_lock.acquire(blocking=False):
         raise RuntimeError("A Tela update is already running on this ComfyUI server.")
     try:
-        update_runtime(Path(__file__).resolve().parent, on_progress=on_progress,
+        update_runtime(Path(__file__).resolve().parent, build=build, on_progress=on_progress,
                        verify=lambda directory, release: verify_managed_runtime(directory, release, on_progress))
         return check_runtime_status(on_progress)
     finally:
@@ -125,8 +151,9 @@ def rollback_runtime_status(on_progress):
 
 
 class RuntimeJob:
-    def __init__(self, action, operation):
+    def __init__(self, action, operation, build=None):
         self.action = action
+        self.build = build
         self.event = {"event": "progress", "phase": "release" if action == "update" else "rollback"}
         self.changed = asyncio.Event()
         self.task = asyncio.create_task(self.run(operation))
@@ -190,15 +217,23 @@ async def runtime_stream(request):
 async def check_runtime_endpoint(request):
     global _runtime_job
     action = request.query.get("action")
+    build = request.query.get("cuda") if action == "update" else None
+    if action == "builds":
+        if _runtime_job is not None and _runtime_job.running:
+            return web.json_response({"busy": True})
+        return web.json_response(await asyncio.to_thread(runtime_build_choices, Path(__file__).resolve().parent))
     if action == "status" and _runtime_job is not None:
         return await _runtime_job.stream(request)
     if _runtime_job is not None and _runtime_job.running:
-        if action in ("update", "rollback") and action != _runtime_job.action:
+        if action in ("update", "rollback") and (action != _runtime_job.action
+                                                   or (build is not None and build != _runtime_job.build)):
             return web.json_response({"status": "Wait for the current Tela operation to finish."}, status=409)
         return await _runtime_job.stream(request)
     if action in ("update", "rollback"):
         operation = update_runtime_status if action == "update" else rollback_runtime_status
-        _runtime_job = RuntimeJob(action, operation)
+        if build is not None:
+            operation = partial(operation, build=build)
+        _runtime_job = RuntimeJob(action, operation, build)
         return await _runtime_job.stream(request)
 
     response = await runtime_stream(request)

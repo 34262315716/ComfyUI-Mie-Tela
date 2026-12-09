@@ -88,14 +88,65 @@ class SamplerNodeTest(unittest.TestCase):
                 self.assertEqual(defaults["audio_shift"], 3.0)
                 self.assertEqual(defaults["custom_vram_budget"], "")
                 self.assertIs(defaults["live_preview"], False)
+                self.assertNotIn("output_av_latent", defaults)
                 self.assertEqual([defaults.get(key) for key in (
                     "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder",
                 )], [1.0, 256, 1, 12, "Latent2RGB"])
                 method = next(port for port in schema.inputs if port["id"] == "sampler")
                 self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow"])
-                self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images"])
+                self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images", "av_latent"])
         legacy = sampler_node.TelaH3Sampler.define_schema()
         self.assertEqual(legacy.inputs[-1]["id"], "source_audio")
+        self.assertEqual([port["id"] for port in legacy.outputs], ["video_latent", "audio"])
+
+    def test_av_latent_is_available_by_default_and_reuses_input_audio_latent(self):
+        video = torch.ones((1, 24, 17, 2, 2))
+        latent = {"samples": video}
+        audio = {"waveform": torch.zeros((1, 2, 74667)), "sample_rate": 32000}
+        images = torch.ones((56, 2, 2, 3))
+        encoded = torch.ones((1, 32, 2, 94))
+        encode = Mock(return_value=types.SimpleNamespace(args=({"samples": encoded},)))
+        audio_nodes = types.ModuleType("comfy_extras.nodes_audio")
+        audio_nodes.VAEEncodeAudio = types.SimpleNamespace(execute=encode)
+        nested = types.ModuleType("comfy.nested_tensor")
+        nested.NestedTensor = lambda tensors: types.SimpleNamespace(is_nested=True, tensors=tensors)
+        with (
+            patch.dict(sys.modules, {"comfy.nested_tensor": nested, "comfy_extras.nodes_audio": audio_nodes}),
+            patch.object(sampler_node, "load_vae", return_value=Mock()) as load,
+        ):
+            enabled = sampler_node.sampler_outputs(latent, audio, "video", return_images=True, images=images,
+                                                    audio_vae="audio")
+            self.assertEqual(enabled.args[:3], (latent, audio, images))
+            self.assertIs(enabled.args[3]["samples"].tensors[0], video)
+            self.assertEqual(enabled.args[3]["samples"].tensors[1].shape[-1], 93)
+            reused = sampler_node.sampler_outputs(latent, audio, "video", return_images=True, images=images,
+                                                   audio_latent=encoded[..., :93])
+            self.assertTrue(torch.equal(reused.args[3]["samples"].tensors[1], encoded[..., :93]))
+            encode.assert_called_once()
+            load.assert_called_once()
+
+    def test_av_encoding_error_only_blocks_av_output(self):
+        latent = {"samples": torch.ones((1, 24, 17, 2, 2))}
+        audio = {"waveform": torch.zeros((1, 2, 74400)), "sample_rate": 32000}
+        images = torch.ones((56, 2, 2, 3))
+        with patch.object(sampler_node, "make_av_latent", side_effect=ValueError("wrong audio VAE")):
+            out = sampler_node.sampler_outputs(latent, audio, "video", return_images=True, images=images)
+        self.assertEqual(out.args[:3], (latent, audio, images))
+        self.assertIn("wrong audio VAE", out.args[3].message)
+
+    def test_empty_latent_with_zero_denoise_packages_keep_audio_waveform(self):
+        video = torch.zeros((1, 24, 17, 2, 2))
+        empty_audio = torch.zeros((1, 32, 2, 93))
+        samples = {"samples": types.SimpleNamespace(is_nested=True, tensors=(video, empty_audio))}
+        keep_audio = {"waveform": torch.ones((1, 2, 74400)), "sample_rate": 32000}
+        with patch.object(sampler_node, "sampler_outputs") as outputs:
+            sampler_node.TelaFL2VASampler.execute(
+                samples=samples, start_from="empty latent", checkpoint="ckpt", prompt="test", sampler="euler",
+                steps=3, denoise=0.0, seed=1, text_encoder="text", video_vae="video", audio_vae="audio",
+                source_audio=keep_audio,
+            )
+        self.assertIsNone(outputs.call_args.kwargs["audio_latent"])
+        self.assertTrue(torch.equal(outputs.call_args.args[1]["waveform"], keep_audio["waveform"]))
 
     def test_comfy_sampler_is_resolved_by_implementation_and_preserves_errors(self):
         native_names = {name: types.SimpleNamespace(sampler_function=object(), extra_options={}, inpaint_options={})

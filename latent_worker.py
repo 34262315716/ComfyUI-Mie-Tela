@@ -116,9 +116,11 @@ class ProgressEvent(ProgressPrefix):
 PROGRESS_FN = c.CFUNCTYPE(None, c.c_void_p, c.POINTER(ProgressPrefix))
 
 
-def open_preview_cuda():
-    # The approved cu128 builds load the CUDA 12 runtime in this worker.
-    cuda = c.CDLL("cudart64_12.dll" if os.name == "nt" else "libcudart.so.12")
+def open_preview_cuda(library_path: Path):
+    names = ("cudart64_13.dll", "cudart64_12.dll") if os.name == "nt" else ("libcudart.so.13", "libcudart.so.12")
+    bundled = (library_path.with_name(name) for name in names)
+    runtime = next((str(path) for path in bundled if path.is_file()), names[-1])
+    cuda = c.CDLL(runtime)
     cuda.cudaMemcpy2DAsync.argtypes = [c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t,
                                       c.c_size_t, c.c_size_t, c.c_int, c.c_void_p]
     cuda.cudaMemcpy2DAsync.restype = c.c_int
@@ -167,9 +169,10 @@ def encode_preview(images, fps=12):
 
 
 class LivePreview:
-    def __init__(self, settings):
+    def __init__(self, settings, library_path: Path):
         import numpy as np
 
+        self.library_path = library_path
         self.path = Path(settings["path"])
         self.staging = self.path.with_suffix(".tmp")
         self.factors = np.asarray(settings["factors"], dtype=np.float32)
@@ -193,7 +196,7 @@ class LivePreview:
         self.next_frame = now + self.interval
         try:
             if event.is_device and self.cuda is None:
-                self.cuda = open_preview_cuda()
+                self.cuda = open_preview_cuda(self.library_path)
             center = event.video_t // 2
             count = min(self.frames, event.video_t)
             indices = [center]
@@ -512,7 +515,7 @@ def render(job, output):
                     measure = library.h3_progress_event_bytes
                     measure.restype = c.c_size_t
                     if measure() == c.sizeof(ProgressEvent):
-                        live_preview = LivePreview(job["live_preview"])
+                        live_preview = LivePreview(job["live_preview"], path)
                 if live_preview is None:
                     print("[tela:perf:warn] This Tela runtime cannot provide live previews.", file=sys.stderr, flush=True)
 

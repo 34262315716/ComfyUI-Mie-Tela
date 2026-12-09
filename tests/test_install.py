@@ -85,10 +85,49 @@ class RuntimeInstallTest(unittest.TestCase):
         with patch.object(sys, "platform", "win32"), patch("platform.machine", return_value="AMD64"):
             release = install.load_runtime_release(pathlib.Path(install.__file__).parent)
         self.assertEqual((release["version"], release["abi"], release["name"]),
-                         ("v0.5.16", 5, "tela-windows-x86_64.zip"))
-        self.assertEqual([(item["version"], item["abi"]) for item in release["older"]],
-                         [("v0.5.8", 5), ("v0.5.1", 4), ("v0.4.8", 2)])
-        self.assertTrue(all(item["name"] == release["name"] for item in release["older"]))
+                         ("v0.5.18", 5, "tela-windows-x86_64.zip"))
+        self.assertEqual([(item["version"], item["abi"]) for item in release["older"] if item["name"] == release["name"]],
+                         [("v0.5.16", 5), ("v0.5.8", 5), ("v0.5.1", 4), ("v0.4.8", 2)])
+        alternative, = [item for item in release["older"] if item.get("cuda") == "cu134"]
+        self.assertEqual((alternative["version"], alternative["abi"], alternative["name"]),
+                         ("v0.5.18", 5, "tela-windows-x86_64-cu134.zip"))
+
+    def test_switches_and_rolls_back_between_builds_of_the_same_version(self):
+        primary_archive = self.bundle()
+        primary = dict(self.release(primary_archive), abi=2)
+        archive = self.bundle("bin/cudart64_13.dll", "bin/cublasLt64_13.dll")
+        alternate = dict(self.release(archive), abi=2, cuda="cu134", name="tela-cu134.zip")
+        catalog = dict(primary, older=[alternate])
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            runtime = root / ".runtime"
+            offline = root / primary["name"]
+            offline.write_bytes(primary_archive)
+            old = install.install_runtime(runtime, primary, offline_archive=offline)
+            alternate_archive = root / alternate["name"]
+            alternate_archive.write_bytes(archive)
+            with (patch.object(install, "load_runtime_release", return_value=catalog),
+                  patch.object(install, "detect_cuda_driver_version", return_value=12080) as driver,
+                  patch.object(install, "urlopen") as download):
+                verify = unittest.mock.Mock(return_value=2)
+                with self.assertRaisesRegex(RuntimeError, "CUDA 13.0"):
+                    install.update_runtime(root, build="cu134", verify=verify)
+                download.assert_not_called()
+                verify.assert_not_called()
+                self.assertEqual(install.managed_runtime(runtime, catalog)[0], old)
+                driver.return_value = 13000
+                verify.side_effect = RuntimeError("CUDA self-check failed")
+                with self.assertRaisesRegex(RuntimeError, "CUDA self-check failed"):
+                    install.update_runtime(root, build="cu134", verify=verify)
+                self.assertEqual(install.managed_runtime(runtime, catalog)[0], old)
+                self.assertTrue(alternate_archive.is_file())
+                verify.side_effect = None
+                new = install.update_runtime(root, build="cu134", verify=verify)
+                self.assertNotEqual(new, old)
+                self.assertFalse(alternate_archive.exists())
+                self.assertEqual(install.update_runtime(root, verify=verify), new)
+                self.assertEqual(install.rollback_runtime(root), old)
+                self.assertEqual(install.rollback_runtime(root), new)
 
     def test_linux_uses_its_approved_archives(self):
         with patch.object(sys, "platform", "linux"), patch("platform.machine", return_value="x86_64"):
@@ -231,12 +270,12 @@ class RuntimeInstallTest(unittest.TestCase):
                     install.extract_archive(archive, target)
                 self.assertFalse((target / entry.name).is_symlink())
 
-    def bundle(self, extra=None):
+    def bundle(self, *extras):
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:
             for file in install.REQUIRED_WINDOWS_FILES:
                 archive.writestr(file, "fixture")
-            if extra:
+            for extra in extras:
                 archive.writestr(extra, "outside")
         return data.getvalue()
 

@@ -6,11 +6,11 @@
 
 ## Generate MiniMax H3 video with audio in ComfyUI
 
-This plugin wraps the official Tela runtime for ComfyUI. The latest approved runtimes are **Tela v0.5.16 (cu128) on Windows** and **v0.5.8 (cu128) on Linux**. Earlier approved versions remain available for rollback.
+This plugin wraps the official Tela runtime for ComfyUI. The latest approved runtimes are **Tela v0.5.18 on Windows** (cu128 or cu134) and **v0.5.8 (cu128) on Linux**. Earlier approved versions remain available for rollback.
 
 - **FL2VA text-to-video and first/last-frame animation, plus multimodal Ref2VA.** Use up to three standalone audio references with an ABI 5 runtime.
 - **Acceleration LoRAs.** Supports the six-step Pika preset and LoRA stacks with individual strengths.
-- **Two-stage upscaling.** Generate from an empty latent, upscale the video latent, and refine it in a second Tela pass.
+- **Two-stage upscaling with AV Latent.** Upscale the first-pass video latent while carrying its audio into refinement.
 - **Flexible VRAM budgets.** Select `24gb` or `32gb`, or enter a custom Tela budget in MiB or GiB, such as `7230mb`.
 - **Spark-H3 attention and live generation previews.**
 - **Sampler, scheduler, and custom `SIGMAS` controls.** Use `res_multistep` with an ABI 5 runtime.
@@ -60,7 +60,7 @@ FL2VA and Ref2VA let you choose the sampler and scheduler independently for gene
 ## Install on Windows
 
 1. In the **Mie V9 launcher** or **ComfyUI Manager**, install from the Git URL [MieMieeeee/ComfyUI-Mie-Tela](https://github.com/MieMieeeee/ComfyUI-Mie-Tela.git). The manager runs the plugin’s install script. Depending on your Manager settings, it may run during the next ComfyUI startup.
-2. The installer downloads and verifies the approved official Windows x64 package, currently **v0.5.16 (cu128)**. Installed runtimes are stored by version under `.runtime/`.
+2. The installer downloads and verifies the approved official Windows x64 package, currently **v0.5.18 (cu128)**. Installed runtimes are stored by version under `.runtime/`.
 3. Start ComfyUI, add **Tela Check Runtime 🐑**, and click **Check Runtime**. The node checks the installed files and launches Tela to verify CUDA on the current ComfyUI server. If the runtime is missing, follow the download and setup instructions. When it reports **Runtime ready**, import an example workflow and select your models and references.
 
 For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and run `python install.py` from the plugin folder using ComfyUI’s Python. For a standard Windows portable layout, use the following command from the plugin folder.
@@ -71,7 +71,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 ### If the automatic download is slow or fails
 
-1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip`. The unsuffixed archive is the cu128 build. [Tela v0.5.16 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.16) · [Quark Drive mirror for v0.4.8 offline recovery](https://pan.quark.cn/s/bdd6b7526ce2)
+1. If Python reports a TLS error or the download stalls, end the current attempt and download `tela-windows-x86_64.zip`. The unsuffixed archive is the cu128 build. [Tela v0.5.18 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [Quark Drive mirror for v0.4.8 offline recovery](https://pan.quark.cn/s/bdd6b7526ce2)
 2. Place the intact ZIP in the **plugin root**, next to `install.py`. Leave files from the failed attempt alone.
 3. Restart ComfyUI. The plugin checks the SHA-256 of the ZIP in the plugin root and extracts it on startup. Use **Tela Check Runtime 🐑** after installation to verify that Tela starts.
 
@@ -87,13 +87,15 @@ The installer deletes the archive it used after successful extraction and verifi
 
 The upstream runtime changed its license in Tela v0.5.2. See the terms for the version you run. [Tela v0.5.1 license](https://github.com/sfumato-ai/tela/blob/v0.5.1/LICENSE) · [Tela v0.5.8 BSL 1.1 license](https://github.com/sfumato-ai/tela/blob/v0.5.8/LICENSE)
 
+On Windows, **Update Tela** lets you select an approved CUDA build and defaults to the active one. New installations start with cu128. To select cu134, the NVIDIA driver must report CUDA 13.0 or later (R580+). The plugin checks the driver before downloading and verifies that the new runtime can initialize CUDA before activating it. For an offline cu134 update, place `tela-windows-x86_64-cu134.zip` in the plugin root, select cu134 and click **Install selected build**. [Official Tela archives and driver requirements](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
+
 Click **Update Tela** in **Tela Check Runtime 🐑**, or run `python install.py --update` from the plugin directory, to install the newest release approved for your platform in the plugin manifest. New Tela versions become available once the plugin's manifest includes them. Routine ComfyUI Manager updates keep the selected runtime while it remains approved. Switching runtime versions causes workflows to rerun and can change the result for a fixed seed.
 
 Click **Restore Previous Version** if a workflow stops working after an update. The selection persists after restart, and **Update Tela** can activate the newest compatible version again. ComfyUI continues an update if you close the browser. Reopen the page and click **Check Runtime** to see the progress or active version.
 
 If you already have the newest approved archive, place it next to `install.py` and click **Update Tela**. The installer reuses the file when its SHA-256 matches the manifest. Archives outside the manifest stay in place. To manage Tela manually, extract an approved official package and set `TELA_EXECUTABLE` to its executable before starting ComfyUI.
 
-Tela v0.5.16 cu128 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Updating from and rolling back to v0.5.8 also passed. Tela v0.5.8 has passed the same generation checks on Linux x86_64.
+Tela v0.5.18 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Both Windows CUDA builds can be installed side by side and restored through **Restore Previous Version**. Tela v0.5.8 has passed the generation checks on Linux x86_64.
 
 **Check Runtime** reports the active executable, library, ABI, and CUDA status. Saved workflows keep their connections and values. On ABI 4, workflows with `vae_tileshare` enabled use standard INT8 decode.
 
@@ -151,7 +153,7 @@ Both samplers let you select registered weights under **Text Encoder**, **Video 
 ### Two-stage wiring
 
 1. **Stage 1.** Connect **Empty MiniMax H3 AV Latent** to **Tela Ref2VA Sampler 🐑** and select `empty latent`. The example uses `pika_6`, denoise 1.0, and an external Pika LoRA.
-2. **Stage 2.** Upscale the first video `LATENT` and connect it to **Tela FL2VA Sampler 🐑** with `input latent`. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. In **Create Video**, connect the Stage 2 images and the Stage 1 audio.
+2. **Stage 2.** Connect the first sampler's **AV Latent** through **MiniMax H3 Latent Upscale With Model** to **Tela FL2VA Sampler 🐑** with `input latent`. The upscaler carries the audio latent through, and Stage 2 keeps it fixed while refining the picture. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. In **Create Video**, connect the Stage 2 images and the first sampler's original **AUDIO** output.
 
 ## Development checks
 

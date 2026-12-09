@@ -55,6 +55,14 @@ def install_comfy_stubs():
     sys.modules.setdefault("comfy.sd", comfy.sd)
     sys.modules.setdefault("comfy.utils", comfy.utils)
 
+    class ExecutionBlocker:
+        def __init__(self, message):
+            self.message = message
+
+    graph_utils = types.ModuleType("comfy_execution.graph_utils")
+    graph_utils.ExecutionBlocker = ExecutionBlocker
+    sys.modules.setdefault("comfy_execution.graph_utils", graph_utils)
+
     server = types.ModuleType("server")
     server.PromptServer = types.SimpleNamespace(instance=None)
     sys.modules.setdefault("server", server)

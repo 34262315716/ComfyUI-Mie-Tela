@@ -21,6 +21,17 @@
 .tela-runtime-card details { margin-top: 8px; }
 .tela-runtime-card summary { cursor: pointer; }
 .tela-runtime-card progress { width: 100%; height: 8px; margin: 8px 0 0; accent-color: #82b8fd; }
+.tela-runtime-build-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.tela-runtime-build-controls label { display: grid; gap: 3px; }
+.tela-runtime-build-controls select, .tela-runtime-build-controls button {
+    padding: 4px 7px;
+    border: 1px solid var(--border-color, #666);
+    border-radius: 5px;
+    background: var(--comfy-input-bg, #303136);
+    color: inherit;
+    font: inherit;
+}
+.tela-runtime-build-controls button { cursor: pointer; }
 .tela-runtime-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .tela-runtime-links a {
     padding: 4px 9px;

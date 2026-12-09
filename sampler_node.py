@@ -8,6 +8,7 @@ import comfy.utils
 import folder_paths
 import torch
 from comfy_api.latest import InputImpl, Types, io
+from comfy_execution.graph_utils import ExecutionBlocker
 
 from .backend import H3_FPS, sampler_generation_audio, validate_reference_inputs
 from .latent_node import generate_latent, video_at_h3_fps
@@ -70,7 +71,8 @@ def load_vae(selection, default_filename, cache=None):
     return vae
 
 
-def sampler_outputs(latent, audio, video_vae, *, return_images, images=None, vae_cache=None):
+def sampler_outputs(latent, audio, video_vae, *, return_images, images=None, vae_cache=None,
+                    audio_vae=None, audio_latent=None):
     if not return_images:
         return io.NodeOutput(latent, audio)
     if images is None:
@@ -78,7 +80,29 @@ def sampler_outputs(latent, audio, video_vae, *, return_images, images=None, vae
         images = vae.decode(latent["samples"])
         if images.ndim == 5:
             images = images.flatten(0, 1)
-    return io.NodeOutput(latent, audio, images)
+    # Cache every output so connecting AV Latent later can reuse the same sample.
+    try:
+        av_latent = make_av_latent(latent, audio, audio_vae, audio_latent, vae_cache)
+    except Exception as error:
+        av_latent = ExecutionBlocker(f"Tela could not produce AV Latent with the selected Audio VAE: {error}")
+    return io.NodeOutput(latent, audio, images, av_latent)
+
+
+def make_av_latent(latent, audio, audio_vae, audio_latent, vae_cache):
+    from comfy.nested_tensor import NestedTensor
+
+    video = latent["samples"]
+    _, _, frames = video_geometry(video)
+    if audio_latent is None or not audio_latent.shape[-1]:
+        from comfy_extras.nodes_audio import VAEEncodeAudio
+
+        wave = audio if audio is not None and audio["waveform"].numel() else silent_audio(frames)
+        vae = load_vae(audio_vae, AUDIO_VAE, cache=vae_cache)
+        audio_latent = VAEEncodeAudio.execute(vae, fit_audio_to_frames(wave, frames)).args[0]["samples"]
+        if audio_latent.ndim != 4 or audio_latent.shape[:3] != (1, 32, 2):
+            raise ValueError("Select a MiniMax H3 Audio VAE.")
+    samples = NestedTensor((video, align_audio_latent(audio_latent, frames)))
+    return {**latent, "samples": samples}
 
 
 def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, sound, *,
@@ -217,6 +241,8 @@ def sampler_schema(node_id, display_name, model_type=None):
                            **preview_widget),
         ))
         outputs.append(io.Image.Output("images", tooltip="Decoded image frames at 24 fps. Audio is returned separately."))
+        outputs.append(io.Latent.Output("av_latent", display_name="AV Latent",
+                                        tooltip="Joint video and audio latent for refining the picture with fixed audio."))
 
     return io.Schema(
         node_id=node_id,
@@ -298,13 +324,15 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     if denoise == 0 and sigmas is None:
         if start_from == "empty latent" and source_audio is not None:
             out_audio = fit_audio_to_frames(source_audio, frames)
+            audio_latent = None
         elif audio_latent is not None and audio_latent.shape[-1] and torch.count_nonzero(audio_latent):
             from comfy_extras.nodes_audio import vae_decode_audio
 
             out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
         else:
             out_audio = silent_audio(frames)
-        return sampler_outputs({"samples": video}, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)
+        return sampler_outputs({"samples": video}, out_audio, video_vae, return_images=return_images,
+                               vae_cache=vae_cache, audio_vae=audio_vae, audio_latent=audio_latent)
 
     if checkpoint == MISSING_CHECKPOINT:
         raise ValueError("Select a checkpoint for the Tela H3 sampler.")
@@ -353,7 +381,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                               "fps": preview_fps, "decoder": preview_decoder} if live_preview else None,
             audio_refs=audio_references if len(audio_references) > 1 else (),
         )
-        return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images)
+        return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images,
+                               audio_vae=audio_vae, vae_cache=vae_cache)
 
     positive, clip = encode_conditions(model_type, geometry, prompt, first, last_frame, pictures,
                                        reference_video, reference_audio,
@@ -371,4 +400,5 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                             video_shift, spark=spark, audio_shift=audio_shift)
     del clip
     vae_cache.clear()
-    return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache)
+    return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache,
+                           audio_vae=audio_vae, audio_latent=audio_latent)

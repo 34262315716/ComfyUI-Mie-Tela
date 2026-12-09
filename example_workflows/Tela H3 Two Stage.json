@@ -555,9 +555,7 @@
           "type": "LATENT",
           "pos": null,
           "slot_index": null,
-          "links": [
-            7
-          ]
+          "links": []
         },
         {
           "color_off": null,
@@ -594,6 +592,14 @@
           "slot_index": null,
           "links": [
             23
+          ]
+        },
+        {
+          "localized_name": "AV Latent",
+          "name": "AV Latent",
+          "type": "LATENT",
+          "links": [
+            7
           ]
         }
       ],
@@ -1440,6 +1446,12 @@
           "links": [
             21
           ]
+        },
+        {
+          "localized_name": "AV Latent",
+          "name": "AV Latent",
+          "type": "LATENT",
+          "links": null
         }
       ],
       "title": "Tela FL2VA Sampler 🐑",
@@ -2112,7 +2124,7 @@
     [
       7,
       4,
-      0,
+      3,
       9,
       1,
       "LATENT"
