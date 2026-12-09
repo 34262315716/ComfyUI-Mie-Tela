@@ -276,8 +276,11 @@ class SamplerNodeTest(unittest.TestCase):
 
     def test_v2_ref2va_references_forward_frame_locks(self):
         v2 = load_plugin_module("sampler_v2")
-        ids = [port["id"] for port in v2.TelaRef2VAReferences.define_schema().inputs]
-        self.assertEqual(ids[-3:], ["lock_first_frame", "lock_last_frame", "persona_pack"])
+        ports = v2.TelaRef2VAReferences.define_schema().inputs
+        self.assertEqual([port["id"] for port in ports[-3:]], ["lock_first_frame", "lock_last_frame", "persona_pack"])
+        self.assertEqual([port["display_name"] for port in ports[-3:-1]], ["First Frame", "Last Frame"])
+        v1 = {port["id"]: port for port in sampler_node.TelaRef2VASampler.define_schema().inputs}
+        self.assertEqual(v1["lock_first_frame"]["display_name"], "First Frame (Ref2VA)")
         references = v2.TelaRef2VAReferences.execute(lock_last_frame="last", persona_pack="hero").args[0]
         self.assertEqual(references, {"frame_locks": (None, "last"), "persona_pack": "hero"})
         self.assertNotIn("frame_locks", v2.TelaRef2VAReferences.execute().args[0])

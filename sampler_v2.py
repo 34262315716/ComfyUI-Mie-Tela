@@ -148,7 +148,7 @@ class TelaRef2VAReferences(io.ComfyNode):
             node_id="MieTelaRef2VAReferences", display_name="Tela Ref2VA References 🐑", category=CATEGORY,
             inputs=[*ref2va_inputs(accept_image_batches=True), additional_reference_audio_input(),
                     io.Audio.Input("source_audio", optional=True, display_name="Keep Audio"),
-                    *ref2va_frame_inputs(), persona_pack_input()],
+                    *ref2va_frame_inputs(suffix=""), persona_pack_input()],
             outputs=[Ref2VAReferences.Output("references")],
         )
 

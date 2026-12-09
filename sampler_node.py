@@ -174,13 +174,13 @@ def sampler_output_ports(*, include_images):
     return outputs
 
 
-def ref2va_frame_inputs():
+def ref2va_frame_inputs(suffix=" (Ref2VA)"):
     """Optional frame locks for Ref2VA, kept with the reference pictures."""
     return [
-        io.Image.Input("lock_first_frame", optional=True, display_name="First Frame (Ref2VA)",
+        io.Image.Input("lock_first_frame", optional=True, display_name=f"First Frame{suffix}",
                        tooltip="Lock the first frame while keeping the reference pictures. In empty latent mode the frames are "
                                "pinned and the reference pictures are passed as a Tela persona pack."),
-        io.Image.Input("lock_last_frame", optional=True, display_name="Last Frame (Ref2VA)",
+        io.Image.Input("lock_last_frame", optional=True, display_name=f"Last Frame{suffix}",
                        tooltip="Lock the last frame while keeping the reference pictures."),
     ]
 
