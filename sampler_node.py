@@ -1,6 +1,7 @@
 """A shared ComfyUI interface for Tela H3 generation and refinement."""
 
 from fractions import Fraction
+import logging
 import re
 
 import comfy.sd
@@ -26,6 +27,7 @@ from .refine_request import (
 
 
 CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
+logger = logging.getLogger(__name__)
 SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
 ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on"}
@@ -456,6 +458,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                                        reference_video, reference_audio,
                                        text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
                                        vae_cache=vae_cache)
+    if persona_pack and persona_pack.strip():
+        logger.info("Persona Pack applies to empty latent generation with locked frames. Input latent refinement ignores it.")
     if locked:
         positive = add_frame_guides(positive, geometry, lock_first, lock_last, video_vae=video_vae, vae_cache=vae_cache)
     if audio_latent is not None and audio_latent.shape[-1]:
