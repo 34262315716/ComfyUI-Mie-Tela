@@ -201,11 +201,24 @@ class TelaLatentTest(unittest.TestCase):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
                    tokenizer="tokenizer", vram_budget="auto", sampler="euler", knots="1,0", loras=["lora:1:fold"])
         default = latent_worker.generation_options(job, 5)
-        locked = latent_worker.generation_options(dict(job, pins=[0, 157], refmods=["F:/packs/hero.safetensors"]), 5)
-        self.assertEqual(locked, [*default, "pins=0,157", "refmod=F:/packs/hero.safetensors"])
+        locked = latent_worker.generation_options(dict(job, pins=[None, 0, 157], refmods=["F:/packs/hero.safetensors"]), 5)
+        self.assertEqual(locked, [*default, "pins=none,0,157", "refmod=F:/packs/hero.safetensors"])
         self.assertEqual(latent_worker.generation_options(dict(job, pins=[], refmods=[]), 5), default)
         self.assertEqual(latent_worker.encode_native_option("refmod=F:/packs/hero.safetensors"),
                          "refmod=F:/packs/hero.safetensors".encode("mbcs" if os.name == "nt" else "utf-8"))
+
+    def test_frame_locks_require_the_runtime_that_supports_the_selected_pins(self):
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tokenizer", vram_budget="auto", sampler="euler", knots="1,0", loras=[],
+                   pins=[0])
+        with self.assertRaisesRegex(ValueError, "v0.5.1.*Tela Check Runtime.*Update Tela"):
+            latent_worker.generation_options(job, 2)
+        self.assertIn("pins=0", latent_worker.generation_options(job, 4))
+        mixed = dict(job, pins=[None, 0])
+        for abi in (2, 4):
+            with self.subTest(abi=abi), self.assertRaisesRegex(ValueError, "v0.5.8.*Tela Check Runtime.*Update Tela"):
+                latent_worker.generation_options(mixed, abi)
+        self.assertIn("pins=none,0", latent_worker.generation_options(mixed, 5))
 
     def test_explicit_schedule_omits_steps_that_override_knots_in_tela(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",

@@ -17,7 +17,7 @@ from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
-from .persona_pack import persona_pack as build_persona_pack
+from .persona_pack import named_pack
 from .refine_node import refine_latent
 from .latent_worker import PREVIEW_DEFAULTS, TAEH3_NAME
 from .refine_request import (
@@ -178,8 +178,7 @@ def ref2va_frame_inputs(suffix=" (Ref2VA)"):
     """Optional frame locks for Ref2VA, kept with the reference pictures."""
     return [
         io.Image.Input("lock_first_frame", optional=True, display_name=f"First Frame{suffix}",
-                       tooltip="Lock the first frame while keeping the reference pictures. In empty latent mode the frames are "
-                               "pinned and the reference pictures are passed as a Tela persona pack."),
+                       tooltip="Lock the first frame while keeping all ordinary reference pictures."),
         io.Image.Input("lock_last_frame", optional=True, display_name=f"Last Frame{suffix}",
                        tooltip="Lock the last frame while keeping the reference pictures."),
     ]
@@ -188,8 +187,7 @@ def ref2va_frame_inputs(suffix=" (Ref2VA)"):
 def persona_pack_input():
     return io.String.Input("persona_pack", display_name="Persona Pack", default="", optional=True, socketless=True,
                            advanced=True,
-                           tooltip="Used with locked frames in empty latent mode. Empty builds a pack from the reference "
-                                   "pictures and caches it. A name or path selects an existing Tela refmod.")
+                           tooltip="Optionally add an existing Tela refmod by name or path when generating with frame locks.")
 
 
 def add_frame_guides(conditions, geometry, first, last, *, video_vae, vae_cache=None):
@@ -409,9 +407,9 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     extra = ordered_reference_pictures(reference_images)
     lock_first, lock_last = frame_locks or (None, None)
     locked = model_type == "Ref2VA" and (lock_first is not None or lock_last is not None)
-    validate_reference_inputs(model_type, primary_picture=reference_image is not None or locked,
+    validate_reference_inputs(model_type, primary_picture=reference_image is not None,
                               extra_picture_count=len(extra), guide=reference_video is not None,
-                              audio=bool(audio_references))
+                              audio=bool(audio_references), has_frame_lock=locked)
     if last_frame is not None and model_type != "FL2VA":
         raise ValueError("The last frame socket is for FL2VA. Use Reference Pictures in Ref2VA.")
     if isinstance(reference_video, torch.Tensor):
@@ -435,10 +433,12 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         audio_mode, audio_input = sampler_generation_audio(source_audio, reference_audio)
         pins, refmods = (), ()
         if locked:
-            # Tela takes locked frames only as pinned references, so the character pictures become a persona pack.
-            refmods = (build_persona_pack(pictures, persona_pack or ""),)
             locks = [(image, index) for image, index in ((lock_first, 0), (lock_last, frames - 1)) if image is not None]
-            pictures, pins = [image for image, _ in locks], [index for _, index in locks]
+            # Append the anchors after ordinary pictures to preserve their prompt numbering.
+            pins = [None] * len(pictures) + [index for _, index in locks]
+            pictures.extend(image for image, _ in locks)
+            if persona_pack and persona_pack.strip():
+                refmods = (named_pack(persona_pack.strip()),)
         latent, audio, images = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,

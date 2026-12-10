@@ -224,36 +224,51 @@ class SamplerNodeTest(unittest.TestCase):
                          (audio, second, third))
         self.assertEqual(sampler_node.ordered_reference_audio(None, {"audio_1": third}), (third,))
 
-    def test_ref2va_generation_pins_locked_frames_and_passes_pictures_as_persona_pack(self):
-        pictures = [torch.full((1, 8, 8, 3), value) for value in (0.1, 0.2)]
+    def test_ref2va_generation_keeps_nine_reference_pictures_with_frame_locks(self):
+        pictures = [torch.full((1, 8, 8, 3), index / 10) for index in range(9)]
         first, last = torch.full((1, 8, 8, 3), 0.7), torch.full((1, 8, 8, 3), 0.9)
         with (patch.object(sampler_node, "sampler_outputs"),
-              patch.object(sampler_node, "build_persona_pack", return_value=pathlib.Path("F:/packs/hero.safetensors")) as pack,
               patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
             sampler_node.TelaRef2VASampler.execute(
                 samples={"samples": torch.zeros((1, 24, 47, 54, 30))}, start_from="empty latent",
                 checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
-                reference_images={"ref_image_0": pictures[0], "ref_image_1": pictures[1]},
+                reference_images={f"ref_image_{i}": picture for i, picture in enumerate(pictures)},
                 lock_first_frame=first, lock_last_frame=last,
                 text_encoder="text", video_vae="video", audio_vae="audio",
             )
-        self.assertEqual([p is q for p, q in zip(pack.call_args.args[0], pictures)], [True, True])
         args, kwargs = generate.call_args
-        self.assertEqual([image is frame for image, frame in zip(args[8], (first, last))], [True, True])
-        self.assertEqual((kwargs["pins"], kwargs["refmods"]), ([0, 157], (pathlib.Path("F:/packs/hero.safetensors"),)))
+        self.assertEqual([id(image) for image in args[8]], [id(image) for image in (*pictures, first, last)])
+        self.assertEqual(kwargs["pins"], [None] * 9 + [0, 157])
+        self.assertEqual(kwargs["refmods"], ())
         self.assertIsNone(args[11])
+
+    def test_ref2va_generation_keeps_raw_pictures_with_an_explicit_persona_pack(self):
+        picture, first = torch.zeros((1, 8, 8, 3)), torch.ones((1, 8, 8, 3))
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
+            pack = pathlib.Path(directory) / "hero.safetensors"
+            pack.touch()
+            sampler_node.TelaRef2VASampler.execute(
+                samples={"samples": torch.zeros((1, 24, 7, 12, 20))}, start_from="empty latent",
+                checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
+                reference_images={"ref_image_0": picture}, lock_first_frame=first, persona_pack=str(pack),
+                text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+            args, kwargs = generate.call_args
+            self.assertEqual([id(image) for image in args[8]], [id(picture), id(first)])
+            self.assertEqual(kwargs["pins"], [None, 0])
+            self.assertEqual(kwargs["refmods"], (pack.resolve(),))
 
     def test_ref2va_generation_without_locks_keeps_reference_pictures(self):
         picture = torch.full((1, 8, 8, 3), 0.1)
         with (patch.object(sampler_node, "sampler_outputs"),
-              patch.object(sampler_node, "build_persona_pack") as pack,
               patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
             sampler_node.TelaRef2VASampler.execute(
                 samples={"samples": torch.zeros((1, 24, 7, 12, 20))}, start_from="empty latent",
                 checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
                 reference_images={"ref_image_0": picture}, text_encoder="text", video_vae="video", audio_vae="audio",
             )
-        pack.assert_not_called()
         self.assertIs(generate.call_args.args[8][0], picture)
         self.assertEqual((generate.call_args.kwargs["pins"], generate.call_args.kwargs["refmods"]), ((), ()))
 

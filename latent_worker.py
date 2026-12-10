@@ -333,6 +333,11 @@ def generation_window_options(job, abi):
 def generation_options(job, abi=2):
     if job["sampler"] == "res_multistep" and abi < 5:
         raise ValueError(f"res_multistep requires Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
+    pins = job.get("pins") or ()
+    if abi < 5 and None in pins:
+        raise ValueError(f"Ref2VA frame locks with ordinary reference pictures require Tela v0.5.8 or newer. {UPGRADE_TELA_HINT}")
+    if abi < 4 and (pins or job.get("refmods")):
+        raise ValueError(f"Ref2VA frame locks in empty latent mode require Tela v0.5.1 or newer. {UPGRADE_TELA_HINT}")
     if job.get("strict_runtime_options"):
         if job.get("live_preview") and abi < 4:
             raise ValueError(f"Live Preview requires Tela v0.5.1 (H3 ABI 4) or newer. {UPGRADE_TELA_HINT}")
@@ -369,8 +374,8 @@ def generation_options(job, abi=2):
         if job.get(key):
             options.append(f"{key.replace('_', '-')}={job[key]}")
     options.extend(f"lora={spec}" for spec in job["loras"])
-    if job.get("pins"):
-        options.append("pins=" + ",".join(str(frame) for frame in job["pins"]))
+    if pins:
+        options.append("pins=" + ",".join("none" if frame is None else str(frame) for frame in pins))
     options.extend(f"refmod={path}" for path in job.get("refmods") or ())
     return options
 
