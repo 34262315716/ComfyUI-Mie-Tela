@@ -23,10 +23,10 @@ from .backend import (
     allocate_comfy_task_directory, find_executable, prepare_vram_for_subprocess,
     run_output_process, tela_subprocess_env, temporary_inputs,
 )
-from .nodes import TelaLoRAStack, ordered_reference_pictures, save_reference, TelaRuntimeNode  # noqa: F401  (TelaRuntimeNode re-exported for symmetry)
+from .nodes import TelaLoRAStack, TelaRuntimeNode, ordered_reference_pictures, save_reference
+from .sampler_node import SELECT_VAE
 
 
-IMAGE_VAE = "minimax_h3_image_vae_fp16.safetensors"
 MISSING_IMAGE_CHECKPOINT = "(add a MiniMax H3 Image checkpoint)"
 
 
@@ -44,17 +44,6 @@ def image_checkpoint_names() -> list[str]:
     return preferred + rest
 
 
-def image_vae_names() -> list[str]:
-    names = folder_paths.get_filename_list("vae") or []
-    preferred = [name for name in names if "image" in Path(name).name.lower()]
-    rest = [name for name in names if name not in preferred]
-    ordered = preferred + rest
-    if IMAGE_VAE in ordered:
-        ordered.remove(IMAGE_VAE)
-        ordered.insert(0, IMAGE_VAE)
-    return ["auto", *ordered] if ordered else ["auto", IMAGE_VAE]
-
-
 def image_command(*, executable, checkpoint, text_encoder, image_vae, prompt_file, output,
                   width, height, steps, seed, sampler, vram_budget, extra_loras=(),
                   reference_images=()) -> list[str]:
@@ -64,14 +53,16 @@ def image_command(*, executable, checkpoint, text_encoder, image_vae, prompt_fil
         str(executable), "render",
         "--checkpoint", str(checkpoint),
         "--text-encoder", str(text_encoder),
-        "--image-vae", (str(image_vae) if image_vae not in (None, "", "auto") else "auto"),
+        "--image-vae", str(image_vae),
         "--prompt", f"@{prompt_file}",
         "--width", str(width), "--height", str(height),
-        "--steps", str(steps), "--seed", str(seed), "--sampler", sampler,
+        "--seed", str(seed), "--sampler", sampler,
         "--cfg", "1.0", "--audio", "none",
         "--vram-budget", vram_budget, "--preview", "off", "--lora", "none",
         "-o", str(output),
     ]
+    if steps != 0:
+        command.extend(["--steps", str(steps)])
     for lora in extra_loras:
         command.extend(["--lora", lora.argument()])
     for picture in reference_images:
@@ -104,12 +95,14 @@ class TelaImage(TelaRuntimeNode):
                                tooltip="MiniMax-H3-Image diffusion model."),
                 io.Combo.Input("text_encoder", options=folder_paths.get_filename_list("text_encoders"),
                                tooltip="Qwen3-VL 32B text encoder."),
-                io.Combo.Input("image_vae", options=image_vae_names(), default="auto",
-                               tooltip="2D Image VAE. Required for H3-Image; the 3D video VAE is not a substitute."),
+                io.Combo.Input("image_vae", options=[SELECT_VAE, *folder_paths.get_filename_list("vae")],
+                               default=SELECT_VAE, display_name="Image VAE (H3)",
+                               tooltip="Select a MiniMax H3 2D Image VAE from vae."),
                 io.String.Input("prompt", multiline=True),
                 io.Int.Input("width", default=1024, min=32, max=8192, step=32, tooltip="Multiples of 32. 16 MP is 3552x4736."),
                 io.Int.Input("height", default=1024, min=32, max=8192, step=32, tooltip="Multiples of 32. 16 MP is 3552x4736."),
-                io.Int.Input("steps", default=6, min=1, max=100, tooltip="MiniMax-H3-Image defaults to a 6-step PDD schedule."),
+                io.Int.Input("steps", default=0, min=0, max=100, display_name="Steps (0 = Auto)",
+                             tooltip="0 lets Tela use the checkpoint's native schedule."),
                 io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF,
                              control_after_generate=True),
                 io.String.Input("sampler", default="euler",
@@ -134,17 +127,14 @@ class TelaImage(TelaRuntimeNode):
                 reference_images=None) -> io.NodeOutput:
         if checkpoint == MISSING_IMAGE_CHECKPOINT:
             raise ValueError(MISSING_IMAGE_CHECKPOINT)
+        if image_vae in (SELECT_VAE, "auto"):
+            raise ValueError("Select a MiniMax H3 2D Image VAE.")
         if not prompt.strip():
             raise ValueError("Enter an image prompt.")
         executable = find_executable()
         checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
         encoder_path = Path(folder_paths.get_full_path_or_raise("text_encoders", text_encoder)).resolve()
-        if image_vae == "auto":
-            # Resolve locally so the run does not depend on TELA_MODELS being inherited.
-            resolved = folder_paths.get_full_path("vae", IMAGE_VAE)
-            vae_path = Path(resolved).resolve() if resolved else "auto"
-        else:
-            vae_path = Path(folder_paths.get_full_path_or_raise("vae", image_vae)).resolve()
+        vae_path = Path(folder_paths.get_full_path_or_raise("vae", image_vae)).resolve()
 
         task = allocate_comfy_task_directory("mie-tela-image-")
         output = task / "tela.png"
