@@ -10,7 +10,7 @@
 
 ## What this plugin implements
 
-Generate MiniMax H3 video with audio in ComfyUI using the official Tela runtime. The latest approved runtimes are **Tela v0.5.18 on Windows** (cu128 or cu134) and **v0.5.8 on Linux** (cu128). Earlier approved versions remain available for rollback. [Approved runtime builds](runtime_release.json)
+Generate MiniMax H3 video with audio in ComfyUI using the official Tela runtime. **Windows and Linux default to Tela v0.5.18 (cu128), with cu134 also available.** Windows GPU workflows were tested with v0.5.18. The latest version tested in native Linux GPU workflows is **v0.5.8 (cu128)**. Both Linux v0.5.18 builds passed package, ABI and CLI checks. [Runtime builds](runtime_release.json)
 
 ### Capability matrix
 
@@ -119,7 +119,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 ## Install on Linux
 
 1. Install the plugin with **ComfyUI Manager** or clone it into `ComfyUI/custom_nodes`. For a manual installation, activate ComfyUI’s Python environment and run `python install.py` from the plugin directory.
-2. The installer downloads and verifies the newest official Linux x86_64 package approved by the plugin, currently **v0.5.8 (cu128)**. For offline installation, download a supported `tela-linux-x86_64.tar.gz`, place it intact next to `install.py`, and restart ComfyUI. Use the same offline steps if your Python environment reports a TLS certificate error. [Tela v0.5.8 official release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.8) · [Quark Drive offline packages](https://pan.quark.cn/s/bdd6b7526ce2)
+2. A fresh installation downloads and verifies **Tela v0.5.18 (cu128)**. For offline installation, place the v0.5.18 `tela-linux-x86_64.tar.gz` archive intact next to `install.py` and restart ComfyUI. Use the same offline steps if your Python environment reports a TLS certificate error. [Tela v0.5.18 official release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18) · [Quark Drive offline packages](https://pan.quark.cn/s/bdd6b7526ce2)
 3. Add **Tela Check Runtime 🐑** and click **Check Runtime** to verify CUDA before running a workflow.
 
 The installer deletes the archive it used after successful extraction and verification. If archive cleanup fails, the installer logs its path and the installed runtime remains usable.
@@ -128,7 +128,7 @@ The installer deletes the archive it used after successful extraction and verifi
 
 The upstream runtime changed its license in Tela v0.5.2. See the terms for the version you run. [Tela v0.5.1 license](https://github.com/sfumato-ai/tela/blob/v0.5.1/LICENSE) · [Tela v0.5.8 BSL 1.1 license](https://github.com/sfumato-ai/tela/blob/v0.5.8/LICENSE)
 
-On Windows, **Update Tela** lets you select an approved CUDA build and defaults to the active one. New installations start with cu128. To select cu134, the NVIDIA driver must report CUDA 13.0 or later (R580+). The plugin checks the driver before downloading and verifies that the new runtime can initialize CUDA before activating it. For an offline cu134 update, place `tela-windows-x86_64-cu134.zip` in the plugin root, select cu134 and click **Install selected build**. [Official Tela archives and driver requirements](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
+On Windows and Linux, **Update Tela** lets you select a CUDA build and defaults to the active one. New installations start with cu128. To select cu134, the NVIDIA driver must report CUDA 13.0 or later (R580+). The plugin checks the driver before downloading and verifies that the new runtime can initialize CUDA before activating it. For an offline cu134 update, place the matching archive in the plugin root (`tela-windows-x86_64-cu134.zip` or `tela-linux-x86_64-cu134.tar.gz`), select cu134 and click **Install selected build**. [Official Tela archives and driver requirements](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
 
 Click **Update Tela** in **Tela Check Runtime 🐑**, or run `python install.py --update` from the plugin directory, to install the newest release approved for your platform in the plugin manifest. New Tela versions become available once the plugin's manifest includes them. Routine ComfyUI Manager updates keep the selected runtime while it remains approved. Switching runtime versions causes workflows to rerun and can change the result for a fixed seed.
 
@@ -139,6 +139,8 @@ If you already have the newest approved archive, place it next to `install.py` a
 Tela v0.5.18 passed Windows V9 GPU tests for FL2VA, Ref2VA, two-stage sampling, and first-stage live previews. Both Windows CUDA builds can be installed side by side and restored through **Restore Previous Version**.
 
 On Linux x86_64, plugin v0.10.0 passed the AV Latent two-stage test on ComfyUI V9 with an RTX 3080 and Tela v0.5.8 (cu128). Ref2VA generated a 320 × 192 clip, and FL2VA refined the upscaled AV Latent at 480 × 288. Both clips had 22 frames at 24 fps, and their decoded 32 kHz PCM audio matched byte for byte.
+
+Both Tela v0.5.18 Linux archives passed SHA-256 verification, extraction, H3 ABI 5 validation and CLI compatibility checks on Ubuntu under WSL2. Native Linux GPU workflow validation is pending. [Tela v0.5.18 release](https://github.com/sfumato-ai/tela/releases/tag/v0.5.18)
 
 **Check Runtime** reports the active executable, library, ABI, and CUDA status. Saved workflows keep their connections and values. On ABI 4, workflows with `vae_tileshare` enabled use standard INT8 decode.
 
@@ -194,6 +196,7 @@ Both samplers let you select registered weights under **Text Encoder**, **Video 
 | **Ref2VA multimodal references.** Stack two LoRAs and connect two images, a guide video and a soundtrack through **Keep Audio**. | [V1 workflow](example_workflows/Tela%20Ref2VA%20Sampler%20%F0%9F%90%91.json) | [V2 workflow](example_workflows/Tela%20Ref2VA%20Sampler%20V2%20%F0%9F%90%91.json) |
 | **Ref2VA with three audio references.** Use `res_multistep`, custom SIGMAS and the matching Ref2V four-step LoRA. | [V1 workflow](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override.json) | [V2 workflow](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override%20V2.json) |
 | **H3 two-stage upscaling.** Run Pika Ref2VA, upscale the AV Latent with the H3 3D upscaler and refine with TaoMate FL2VA. The final video keeps the first-pass audio. | [V1 workflow](example_workflows/Tela%20H3%20Two%20Stage.json) | [V2 workflow](example_workflows/Tela%20H3%20Two%20Stage%20V2.json) |
+| **Ref2VA first and last frames with two-stage upscaling.** Use two picture references in both passes and lock the first and last frames in Stage 1. Upscale the AV Latent from 480 × 864 to 640 × 1152 before refinement, keeping the first-pass audio. Requires Tela v0.5.8 or newer. | [V1 workflow](example_workflows/Tela%20Ref2VA%20First%20and%20Last%20Frames%20Two%20Stage.json) | [V2 workflow](example_workflows/Tela%20Ref2VA%20First%20and%20Last%20Frames%20Two%20Stage%20V2.json) |
 
 After importing, select the model files and reference media available on your machine. For a new video size, use dimensions divisible by 32 and a frame count of `17 × n + 5`.
 
@@ -201,6 +204,8 @@ After importing, select the model files and reference media available on your ma
 
 1. **Stage 1.** Connect **Empty MiniMax H3 AV Latent** to **Tela Ref2VA Sampler 🐑** and select `empty latent`. The example uses `pika_6`, denoise 1.0, and an external Pika LoRA.
 2. **Stage 2.** Connect the first sampler's **AV Latent** through **MiniMax H3 Latent Upscale With Model** to **Tela FL2VA Sampler 🐑** with `input latent`. The upscaler carries the audio latent through, and Stage 2 keeps it fixed while refining the picture. The example uses Euler with 3 steps, denoise 0.2, and an external TaoMate LoRA. In **Create Video**, connect the Stage 2 images and the first sampler's original **AUDIO** output.
+
+The first-and-last-frame example uses **Ref2VA** for both passes. Replace the two endpoint images and the two reference pictures. Leave the first and last frame inputs disconnected in Stage 2 for a smoother transition between the endpoints and adjacent frames. In V2, use a separate **Tela Ref2VA References** node for each pass.
 
 ## Development checks
 

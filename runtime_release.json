@@ -46,6 +46,23 @@
   ],
   "linux": [
     {
+      "version": "v0.5.18",
+      "abi": 5,
+      "name": "tela-linux-x86_64.tar.gz",
+      "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.18/tela-linux-x86_64.tar.gz",
+      "sha256": "d5c3255e4fef20b99bc19b211fb442e3f1e275f90a060e663fc767ed1c5ab917",
+      "directory": "tela-v0.5.18-linux-x86_64"
+    },
+    {
+      "version": "v0.5.18",
+      "abi": 5,
+      "cuda": "cu134",
+      "name": "tela-linux-x86_64-cu134.tar.gz",
+      "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.18/tela-linux-x86_64-cu134.tar.gz",
+      "sha256": "3573c306f00aebbd8a2b77943d00e5ab520d512714943212fcd140773831466f",
+      "directory": "tela-v0.5.18-linux-x86_64-cu134"
+    },
+    {
       "version": "v0.5.8",
       "abi": 5,
       "name": "tela-linux-x86_64.tar.gz",
