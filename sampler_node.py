@@ -1,6 +1,7 @@
 """A shared ComfyUI interface for Tela H3 generation and refinement."""
 
 from fractions import Fraction
+import logging
 import re
 
 import comfy.sd
@@ -16,6 +17,7 @@ from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
+from .persona_pack import named_pack
 from .refine_node import refine_latent
 from .latent_worker import PREVIEW_DEFAULTS, TAEH3_NAME
 from .refine_request import (
@@ -25,6 +27,7 @@ from .refine_request import (
 
 
 CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
+logger = logging.getLogger(__name__)
 SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
 ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on"}
@@ -171,6 +174,35 @@ def sampler_output_ports(*, include_images):
     return outputs
 
 
+def ref2va_frame_inputs(suffix=" (Ref2VA)"):
+    """Optional frame locks for Ref2VA, kept with the reference pictures."""
+    return [
+        io.Image.Input("lock_first_frame", optional=True, display_name=f"First Frame{suffix}",
+                       tooltip="Lock the first frame while keeping all ordinary reference pictures."),
+        io.Image.Input("lock_last_frame", optional=True, display_name=f"Last Frame{suffix}",
+                       tooltip="Lock the last frame while keeping the reference pictures."),
+    ]
+
+
+def persona_pack_input():
+    return io.String.Input("persona_pack", display_name="Persona Pack", default="", optional=True, socketless=True,
+                           advanced=True,
+                           tooltip="Optionally add an existing Tela refmod by name or path when generating with frame locks.")
+
+
+def add_frame_guides(conditions, geometry, first, last, *, video_vae, vae_cache=None):
+    """Anchor the first and last frames on H3 conditioning, as MiniMaxH3AddGuide does."""
+    from comfy_extras.nodes_minimax_h3 import MiniMaxH3AddGuide, _empty_av_latent
+
+    width, height, frames = geometry
+    latent = _empty_av_latent(width, height, frames)[0]
+    vae = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache)
+    for image, index in ((first, 0), (last, -1)):
+        if image is not None:
+            conditions = MiniMaxH3AddGuide.execute(conditions, latent, index, vae=vae, image=image).args[0]
+    return conditions
+
+
 def sampler_schema(node_id, display_name, model_type=None):
     from comfy import samplers
 
@@ -265,6 +297,9 @@ def sampler_schema(node_id, display_name, model_type=None):
                            tooltip="TAEH3 uses a CPU Tiny VAE from models/vae_approx to decode a short preview.",
                            **preview_widget),
         ))
+        if model_type == "Ref2VA":
+            # Appended last so widget values saved by earlier workflows keep their positions.
+            inputs.extend((*ref2va_frame_inputs(), persona_pack_input()))
 
     return io.Schema(
         node_id=node_id,
@@ -293,9 +328,9 @@ class TelaRef2VASampler(TelaRuntimeNode):
         return sampler_schema("MieTelaRef2VASampler", "Tela Ref2VA Sampler 🐑", "Ref2VA")
 
     @classmethod
-    def execute(cls, **inputs):
+    def execute(cls, lock_first_frame=None, lock_last_frame=None, **inputs):
         inputs.pop("reference_video_fps", None)  # Ignore values sent by earlier API workflows.
-        return sample_h3(model_type="Ref2VA", **inputs)
+        return sample_h3(model_type="Ref2VA", frame_locks=(lock_first_frame, lock_last_frame), **inputs)
 
 
 class TelaH3Sampler(TelaRuntimeNode):
@@ -328,7 +363,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
               audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None,
               preview_interval=PREVIEW_DEFAULTS["interval"], preview_size=PREVIEW_DEFAULTS["size"],
               preview_frames=PREVIEW_DEFAULTS["frames"], preview_fps=PREVIEW_DEFAULTS["fps"],
-              preview_decoder=PREVIEW_DEFAULTS["decoder"], window_settings=None, strict_runtime_options=False):
+              preview_decoder=PREVIEW_DEFAULTS["decoder"], window_settings=None, strict_runtime_options=False,
+              frame_locks=None, persona_pack=""):
     if not allow_auto_vae:
         for label, selection, directory, placeholder in (
             ("Text Encoder", text_encoder, "text_encoders", SELECT_ENCODER),
@@ -369,9 +405,11 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             raise ValueError("Keep Audio uses one fixed soundtrack. Disconnect it to generate audio from multiple reference clips.")
     reference_audio = audio_references[0] if len(audio_references) == 1 else None
     extra = ordered_reference_pictures(reference_images)
+    lock_first, lock_last = frame_locks or (None, None)
+    locked = model_type == "Ref2VA" and (lock_first is not None or lock_last is not None)
     validate_reference_inputs(model_type, primary_picture=reference_image is not None,
                               extra_picture_count=len(extra), guide=reference_video is not None,
-                              audio=bool(audio_references))
+                              audio=bool(audio_references), has_frame_lock=locked)
     if last_frame is not None and model_type != "FL2VA":
         raise ValueError("The last frame socket is for FL2VA. Use Reference Pictures in Ref2VA.")
     if isinstance(reference_video, torch.Tensor):
@@ -393,6 +431,14 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         precision = ".9g" if explicit_schedule else ".8g"
         knots = ",".join(format(sigma, precision) for sigma in schedule.tolist())
         audio_mode, audio_input = sampler_generation_audio(source_audio, reference_audio)
+        pins, refmods = (), ()
+        if locked:
+            locks = [(image, index) for image, index in ((lock_first, 0), (lock_last, frames - 1)) if image is not None]
+            # Append the anchors after ordinary pictures to preserve their prompt numbering.
+            pins = [None] * len(pictures) + [index for _, index in locks]
+            pictures.extend(image for image, _ in locks)
+            if persona_pack and persona_pack.strip():
+                refmods = (named_pack(persona_pack.strip()),)
         latent, audio, images = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
@@ -403,6 +449,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                               "fps": preview_fps, "decoder": preview_decoder} if live_preview else None,
             audio_refs=audio_references if len(audio_references) > 1 else (),
             window_settings=window_settings, strict_runtime_options=strict_runtime_options,
+            pins=pins, refmods=refmods,
         )
         return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images,
                                audio_vae=audio_vae, vae_cache=vae_cache)
@@ -411,6 +458,10 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                                        reference_video, reference_audio,
                                        text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
                                        vae_cache=vae_cache)
+    if persona_pack and persona_pack.strip():
+        logger.info("Persona Pack applies to empty latent generation with locked frames. Input latent refinement ignores it.")
+    if locked:
+        positive = add_frame_guides(positive, geometry, lock_first, lock_last, video_vae=video_vae, vae_cache=vae_cache)
     if audio_latent is not None and audio_latent.shape[-1]:
         from comfy_extras.nodes_audio import vae_decode_audio
 

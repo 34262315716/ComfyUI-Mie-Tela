@@ -115,7 +115,8 @@ class SamplerNodeTest(unittest.TestCase):
             with self.subTest(node=node.__name__):
                 schema = node.define_schema()
                 new_ids = {"audio_shift", "custom_vram_budget", "live_preview", "additional_reference_audio",
-                           "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder"}
+                           "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder",
+                           "lock_first_frame", "lock_last_frame", "persona_pack"}
                 old_inputs = [port for port in schema.inputs if port["id"] not in new_ids]
                 self.assertEqual(schema.inputs[:len(old_inputs)], old_inputs)
                 self.assertEqual([port["id"] for port in old_inputs[-7:-4]],
@@ -222,6 +223,82 @@ class SamplerNodeTest(unittest.TestCase):
         self.assertEqual(sampler_node.ordered_reference_audio(audio, {"audio_1": third, "audio_0": second}),
                          (audio, second, third))
         self.assertEqual(sampler_node.ordered_reference_audio(None, {"audio_1": third}), (third,))
+
+    def test_ref2va_generation_keeps_nine_reference_pictures_with_frame_locks(self):
+        pictures = [torch.full((1, 8, 8, 3), index / 10) for index in range(9)]
+        first, last = torch.full((1, 8, 8, 3), 0.7), torch.full((1, 8, 8, 3), 0.9)
+        with (patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
+            sampler_node.TelaRef2VASampler.execute(
+                samples={"samples": torch.zeros((1, 24, 47, 54, 30))}, start_from="empty latent",
+                checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
+                reference_images={f"ref_image_{i}": picture for i, picture in enumerate(pictures)},
+                lock_first_frame=first, lock_last_frame=last,
+                text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+        args, kwargs = generate.call_args
+        self.assertEqual([id(image) for image in args[8]], [id(image) for image in (*pictures, first, last)])
+        self.assertEqual(kwargs["pins"], [None] * 9 + [0, 157])
+        self.assertEqual(kwargs["refmods"], ())
+        self.assertIsNone(args[11])
+
+    def test_ref2va_generation_keeps_raw_pictures_with_an_explicit_persona_pack(self):
+        picture, first = torch.zeros((1, 8, 8, 3)), torch.ones((1, 8, 8, 3))
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
+            pack = pathlib.Path(directory) / "hero.safetensors"
+            pack.touch()
+            sampler_node.TelaRef2VASampler.execute(
+                samples={"samples": torch.zeros((1, 24, 7, 12, 20))}, start_from="empty latent",
+                checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
+                reference_images={"ref_image_0": picture}, lock_first_frame=first, persona_pack=str(pack),
+                text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+            args, kwargs = generate.call_args
+            self.assertEqual([id(image) for image in args[8]], [id(picture), id(first)])
+            self.assertEqual(kwargs["pins"], [None, 0])
+            self.assertEqual(kwargs["refmods"], (pack.resolve(),))
+
+    def test_ref2va_generation_without_locks_keeps_reference_pictures(self):
+        picture = torch.full((1, 8, 8, 3), 0.1)
+        with (patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "generate_latent", return_value=({}, {}, None)) as generate):
+            sampler_node.TelaRef2VASampler.execute(
+                samples={"samples": torch.zeros((1, 24, 7, 12, 20))}, start_from="empty latent",
+                checkpoint="h3", prompt="test", sampler="euler", steps=8, denoise=1.0, seed=1, vram_budget="auto",
+                reference_images={"ref_image_0": picture}, text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+        self.assertIs(generate.call_args.args[8][0], picture)
+        self.assertEqual((generate.call_args.kwargs["pins"], generate.call_args.kwargs["refmods"]), ((), ()))
+
+    def test_ref2va_refinement_adds_locked_frames_as_guides(self):
+        first = torch.full((1, 8, 8, 3), 0.7)
+        latent = {"samples": torch.ones((1, 24, 7, 12, 20))}
+        with (patch.object(sampler_node, "sampler_outputs"),
+              patch.object(sampler_node, "encode_conditions", return_value=([("cond", {})], Mock())),
+              patch.object(sampler_node, "add_frame_guides", return_value=[("guided", {})]) as guides,
+              patch.object(sampler_node, "refine_latent", return_value=latent) as refine):
+            sampler_node.TelaRef2VASampler.execute(
+                samples=latent, start_from="input latent", checkpoint="h3", prompt="test", sampler="euler",
+                steps=3, denoise=0.2, seed=1, vram_budget="auto", lock_first_frame=first,
+                reference_images={"ref_image_0": torch.zeros((1, 8, 8, 3))},
+                text_encoder="text", video_vae="video", audio_vae="audio",
+            )
+        self.assertIs(guides.call_args.args[2], first)
+        self.assertIsNone(guides.call_args.args[3])
+        self.assertEqual(refine.call_args.args[2], [("guided", {})])
+
+    def test_v2_ref2va_references_forward_frame_locks(self):
+        v2 = load_plugin_module("sampler_v2")
+        ports = v2.TelaRef2VAReferences.define_schema().inputs
+        self.assertEqual([port["id"] for port in ports[-3:]], ["lock_first_frame", "lock_last_frame", "persona_pack"])
+        self.assertEqual([port["display_name"] for port in ports[-3:-1]], ["First Frame", "Last Frame"])
+        v1 = {port["id"]: port for port in sampler_node.TelaRef2VASampler.define_schema().inputs}
+        self.assertEqual(v1["lock_first_frame"]["display_name"], "First Frame (Ref2VA)")
+        references = v2.TelaRef2VAReferences.execute(lock_last_frame="last", persona_pack="hero").args[0]
+        self.assertEqual(references, {"frame_locks": (None, "last"), "persona_pack": "hero"})
+        self.assertNotIn("frame_locks", v2.TelaRef2VAReferences.execute().args[0])
 
     def test_connected_sigmas_take_precedence_over_zero_denoise_widget(self):
         with (patch.object(sampler_node, "sampler_outputs"),

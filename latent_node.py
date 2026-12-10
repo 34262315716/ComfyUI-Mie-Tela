@@ -89,7 +89,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     video_shift=12.0, audio_mode="generate", text_encoder="auto", video_vae="auto", audio_vae="auto",
                     vae_tileshare=False, force_single_pass=False, spark=None, explicit_schedule=False,
                     audio_shift=AUDIO_SHIFT, audio_refs=(), live_preview=False, preview_settings=None,
-                    window_settings=None, strict_runtime_options=False):
+                    window_settings=None, strict_runtime_options=False, pins=(), refmods=()):
     executable = find_executable()
     library = find_h3_library(executable)
     tokenizer = runtime_root(executable) / "assets" / "qwen2-tokenizer"
@@ -176,6 +176,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "force_single_pass": force_single_pass,
             "window_settings": window_settings,
             "strict_runtime_options": strict_runtime_options,
+            "pins": list(pins),
+            "refmods": [str(path) for path in refmods],
             "spark": spark,
             "progress_file": str(progress_file),
             **media,
